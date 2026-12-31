@@ -258,3 +258,11 @@ test("#27 hardening 10: misplaced suites, testcases and duplicate or misplaced s
   assert.equal(T('<testsuite tests="1" skipped="1" failures="0" errors="0"><skipped/><testcase name="a"/></testsuite>').status, "not-evaluated");
   assert.equal(T('<testsuite tests="1" failures="0" errors="0"><w><testcase name="a"/></w></testsuite>').status, "not-evaluated");
 });
+
+test("#27 hardening 11: an XML declaration is accepted only once, at the start", () => {
+  const C = '<testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite>';
+  assert.equal(T('<?xml version="1.0"?>' + C).status, "ok");
+  assert.equal(T('<?xml version="1.0"?><?xml version="1.0"?>' + C).status, "not-evaluated");
+  assert.equal(T(C + '<?xml version="1.0"?>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><?xml version="1.0"?><testcase name="a"/></testsuite>').status, "not-evaluated");
+});

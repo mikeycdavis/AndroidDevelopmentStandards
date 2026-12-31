@@ -22,6 +22,9 @@ export function verifyPin(pin, schemaPath) {
 }
 
 // Criterion 3: parsers read supplied output {tool, exitCode, output}. Unrecognised output is not-evaluated, never ok.
+// Documented trade-offs (fixture-only, #27): summary-only suites (tests=N, no testcases) are accepted; comments, CDATA (so Gradle's
+// standard empty <system-out> CDATA) and attribute values over 4000 characters are not-evaluated; failure text such as BUILD FAILED or a
+// trailing FAILED line anywhere in the supplied text fails conservatively; flaky/rerun elements need an owner decision.
 // Strict JUnit XML reader over supplied text: every "<" must open a well-formed tag (no comments, CDATA or DTD), attributes are
 // double-quoted and unique, and elements must balance; anything else is not-evaluated (never ok).
 function junit(out) {
@@ -29,7 +32,7 @@ function junit(out) {
   const TAG = /<(\/?)([A-Za-z][\w.-]*)((?:[ \t\r\n]+[\w.:-]+[ \t\r\n]*=[ \t\r\n]*"[^"<>]{0,4000}")*)[ \t\r\n]*(\/?)>/y;
   const PROLOG = /<\?xml[^<>?]{0,500}\?>/y;
   const stack = []; // open elements: { name, suite? }
-  let ran = 0, suites = 0, roots = 0, multiRoot = false, i = 0;
+  let ran = 0, suites = 0, roots = 0, multiRoot = false, prolog = false, i = 0;
   const closeSuite = (r) => { // reconcile one suite's declared counts with its own direct testcase evidence
     if (r.cases > 0 && r.kids > 0) return NE("suite mixes testcases with child suites");
     if (r.cases > 0) {
@@ -50,7 +53,7 @@ function junit(out) {
     if (stack.length === 0 && text.trim() !== "") return NE("test output has text outside the XML document");
     if (lt === -1) break;
     i = lt;
-    PROLOG.lastIndex = i; if (PROLOG.test(out)) { i = PROLOG.lastIndex; continue; }
+    PROLOG.lastIndex = i; if (PROLOG.test(out)) { if (prolog || stack.length || roots || out.slice(0, i).replace(/^\uFEFF/, "").trim() !== "") return NE("misplaced XML declaration"); prolog = true; i = PROLOG.lastIndex; continue; }
     TAG.lastIndex = i; const m = TAG.exec(out);
     if (!m) return NE("test output is not well-formed XML");
     i = TAG.lastIndex;
