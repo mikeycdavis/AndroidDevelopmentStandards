@@ -29,7 +29,8 @@ export function verifyPin(pin, schemaPath) {
 function junit(out) {
   const NE = (why) => ({ status: "not-evaluated", why });
   const TAG = /<(\/?)([A-Za-z][\w.-]*)((?:[ \t\r\n]+[\w.:-]+[ \t\r\n]*=[ \t\r\n]*"[^"<>]{0,4000}")*)[ \t\r\n]*(\/?)>/y;
-  const PROLOG = /<\?xml[^<>?]{0,500}\?>/y;
+  const PROLOG = /<\?xml[ \t\r\n]+version="1\.[0-9]"(?:[ \t\r\n]+encoding="[A-Za-z][\w.-]{0,40}")?(?:[ \t\r\n]+standalone="(?:yes|no)")?[ \t\r\n]*\?>/y;
+  const BADTEXT = /&(?!(?:amp|lt|gt|quot|apos|#[0-9]{1,7}|#x[0-9A-Fa-f]{1,6});)|\]\]>/;
   const stack = []; // open elements: { name, suite? }
   let ran = 0, suites = 0, roots = 0, multiRoot = false, prolog = false, i = 0;
   const closeSuite = (r) => { // reconcile one suite's declared counts with its own direct testcase evidence
@@ -50,6 +51,7 @@ function junit(out) {
     const lt = out.indexOf("<", i);
     const text = out.slice(i, lt === -1 ? out.length : lt);
     if (stack.length === 0 && text.trim() !== "") return NE("test output has text outside the XML document");
+    if (BADTEXT.test(text)) return NE("test output has invalid XML text");
     if (lt === -1) break;
     i = lt;
     if (out.startsWith("<![CDATA[", i)) { // inert text, allowed only directly inside system-out or system-err
@@ -63,6 +65,7 @@ function junit(out) {
     if (!m) return NE("test output is not well-formed XML");
     i = TAG.lastIndex;
     const [, close, name, attrs, self] = m;
+    if (BADTEXT.test(attrs)) return NE("test output has invalid XML attribute text");
     if (!close && stack.length === 0 && ++roots > 1) multiRoot = true; // a failure later in the text still wins; otherwise not-evaluated
     if (close) {
       const top = stack.pop();

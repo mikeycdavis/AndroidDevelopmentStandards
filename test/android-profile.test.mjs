@@ -281,3 +281,13 @@ test("#27 CDATA: a Gradle-shaped TEST-*.xml report is ok", () => {
   const g = '<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="com.x.FooTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-31T00:00:00" hostname="h" time="0.01">\n  <properties/>\n  <testcase name="a" classname="com.x.FooTest" time="0.005"/>\n  <testcase name="b" classname="com.x.FooTest" time="0.005"/>\n  <system-out><![CDATA[]]></system-out>\n  <system-err><![CDATA[]]></system-err>\n</testsuite>\n';
   assert.equal(T(g).status, "ok");
 });
+
+// Codex at f6c3c5e: entity and declaration syntax.
+test("#27 hardening 12: bare ampersands, stray ]]> and malformed declarations are not ok; valid entities are", () => {
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a & b"/></testsuite>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"/><system-out>x & y</system-out></testsuite>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"/><system-out>a]]>b</system-out></testsuite>').status, "not-evaluated");
+  assert.equal(T('<?xml nonsense?><testsuite tests="1" failures="0" errors="0"/>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a &amp; b &#38; &lt;"/><system-out>x &gt; y &amp; z</system-out></testsuite>').status, "ok");
+  assert.equal(T('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite>').status, "ok");
+});
