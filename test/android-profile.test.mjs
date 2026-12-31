@@ -99,7 +99,7 @@ test("a hostile record is not read by the profile: accessors are never invoked",
 
 // #27: ingestion parser for test output (frozen #4 criterion 3 names "test outputs"). Reads supplied text only.
 const T = (output, exitCode = 0) => parseIngested({ tool: "test", exitCode, output });
-const JU_OK = '<?xml version="1.0"?><testsuite name="a.B" tests="3" skipped="0" failures="0" errors="0"><testcase name="x"/></testsuite>';
+const JU_OK = '<?xml version="1.0"?><testsuite name="a.B" tests="3" skipped="0" failures="0" errors="0"><testcase name="x"/><testcase name="y"/><testcase name="z"/></testsuite>';
 test("#27 positive: JUnit XML with tests run and no failures is ok", () => {
   assert.equal(T(JU_OK).status, "ok");
   assert.equal(T('<testsuites><testsuite tests="2" failures="0" errors="0"/><testsuite tests="1" failures="0" errors="0"/></testsuites>').status, "ok");
@@ -191,4 +191,29 @@ test("#27 hardening 3: structurally invalid or contradictory XML and Gradle mark
 test("#27 hardening 3: positive controls still ok", () => {
   assert.equal(T('<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="a" tests="2" skipped="1" failures="0" errors="0"><testcase name="x"/><testcase name="y"><skipped/></testcase><system-out>a &lt; b > c</system-out></testsuite>').status, "ok");
   assert.equal(T('<testsuites><testsuite tests="2" failures="0" errors="0"><testcase name="a"/><testcase name="b"/></testsuite></testsuites>').status, "ok");
+});
+
+// #27 fourth review (6d4a57f, Codex): text outside tags and per-suite skip/testcase reconciliation.
+test("#27 hardening 4: stray text outside the document and contradictory testcase counts are never ok", () => {
+  const S = '<testsuite tests="1" failures="0" errors="0"/>';
+  assert.equal(T(`${S}\ntestsuite tests="1" failures="1"`).status, "not-evaluated");
+  assert.equal(T(`noise ${S}`).status, "not-evaluated");
+  assert.equal(T('<testsuite tests="2" skipped="1" failures="0" errors="0"><testcase name="a"/><testcase name="b"/></testsuite>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="3" failures="0" errors="0"><testcase name="a"/></testsuite>').status, "not-evaluated"); // declared 3, one case
+  // discrepancies in separate suites do not cancel
+  assert.equal(T('<testsuites><testsuite tests="2" skipped="1" failures="0" errors="0"><testcase name="a"/><testcase name="b"/></testsuite><testsuite tests="2" skipped="0" failures="0" errors="0"><testcase name="c"><skipped/></testcase><testcase name="d"/></testsuite></testsuites>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"><skipped/></testcase></testsuite>').status, "not-evaluated");
+});
+
+// #27 fifth review (6d4a57f subagent): root counts, prefixed elements, per-test Gradle lines, XML whitespace, inherited keys.
+test("#27 hardening 5: root testsuites counts, prefixed failures, per-test FAILED lines and non-XML whitespace", () => {
+  const C = '<testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite>';
+  assert.equal(T(`<testsuites tests="3" failures="2" errors="0">${C}</testsuites>`).status, "failed");
+  assert.equal(T(`<testsuites tests="3" failures="0" errors="1">${C}</testsuites>`).status, "failed");
+  assert.equal(T(`<testsuites tests="1" failures="x">${C}</testsuites>`).status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"><x:failure/></testcase></testsuite>').status, "not-evaluated");
+  assert.equal(T(`${C}\nFooTest > bar FAILED`).status, "failed");
+  assert.equal(T('<testsuite\u00a0tests="1" failures="0" errors="0"><testcase name="a"/></testsuite>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0" constructor="1" toString="2"><testcase name="a"/></testsuite>').status, "ok");
+  assert.equal(T(`<testsuites tests="1" failures="0" errors="0">${C}</testsuites>`).status, "ok");
 });

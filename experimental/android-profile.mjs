@@ -26,36 +26,62 @@ export function verifyPin(pin, schemaPath) {
 // double-quoted and unique, and elements must balance; anything else is not-evaluated (never ok).
 function junit(out) {
   const NE = (why) => ({ status: "not-evaluated", why });
-  const TAG = /<(\/?)([A-Za-z][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*"[^"<>]{0,4000}")*)\s*(\/?)>/y;
+  const TAG = /<(\/?)([A-Za-z][\w.-]*)((?:[ \t\r\n]+[\w.:-]+[ \t\r\n]*=[ \t\r\n]*"[^"<>]{0,4000}")*)[ \t\r\n]*(\/?)>/y;
   const PROLOG = /<\?xml[^<>?]{0,500}\?>/y;
-  const stack = []; let ran = 0, cases = 0, skips = 0, suites = 0, i = 0;
-  while ((i = out.indexOf("<", i)) !== -1) {
+  const stack = []; // open elements: { name, suite? }
+  let ran = 0, suites = 0, i = 0;
+  const closeSuite = (r) => { // reconcile one suite's declared counts with its own direct testcase evidence
+    if (r.cases > 0) {
+      if (r.tests !== r.cases || r.skip !== r.skips) return NE("declared counts disagree with testcase evidence");
+      ran += r.cases - r.skips;
+    } else {
+      if (r.skips > 0) return NE("declared counts disagree with testcase evidence");
+      ran += Math.max(0, r.tests - r.skip);
+    }
+    return null;
+  };
+  const cur = () => { for (let k = stack.length - 1; k >= 0; k--) if (stack[k].suite) return stack[k].suite; return null; };
+  while (true) {
+    const lt = out.indexOf("<", i);
+    const text = out.slice(i, lt === -1 ? out.length : lt);
+    if (stack.length === 0 && text.trim() !== "") return NE("test output has text outside the XML document");
+    if (lt === -1) break;
+    i = lt;
     PROLOG.lastIndex = i; if (PROLOG.test(out)) { i = PROLOG.lastIndex; continue; }
     TAG.lastIndex = i; const m = TAG.exec(out);
     if (!m) return NE("test output is not well-formed XML");
     i = TAG.lastIndex;
     const [, close, name, attrs, self] = m;
-    if (close) { if (self || stack.pop() !== name) return NE("test output is not well-formed XML"); continue; }
+    if (close) {
+      const top = stack.pop();
+      if (self || !top || top.name !== name) return NE("test output is not well-formed XML");
+      if (top.suite) { const e = closeSuite(top.suite); if (e) return e; }
+      continue;
+    }
     if (name === "failure" || name === "error") return { status: "failed" };
     if (name === "flakyFailure" || name === "rerunFailure" || name === "flakyError" || name === "rerunError") return NE("flaky or rerun results need an owner decision");
-    const at = {};
-    for (const a of attrs.matchAll(/([\w.:-]+)\s*=\s*"([^"]*)"/g)) { if (a[1] in at) return NE("duplicate attribute"); at[a[1]] = a[2]; }
-    if (name === "testcase") cases++;
-    if (name === "skipped") skips++;
+    const at = Object.create(null);
+    for (const a of attrs.matchAll(/([\w.:-]+)[ \t\r\n]*=[ \t\r\n]*"([^"]*)"/g)) { if (a[1] in at) return NE("duplicate attribute"); at[a[1]] = a[2]; }
+    let suite = null;
+    if (name === "testsuites") {
+      for (const k of ["failures", "errors"]) if (k in at) { if (!/^\d{1,9}$/.test(at[k])) return NE("test output has malformed counts"); if (Number(at[k]) > 0) return { status: "failed" }; }
+    }
     if (name === "testsuite") {
       suites++;
       const n = (k) => (k in at ? (/^\d{1,9}$/.test(at[k]) ? Number(at[k]) : NaN) : null);
       const tests = n("tests"), fail = n("failures"), err = n("errors"), skip = n("skipped") ?? 0;
       if (tests === null || fail === null || err === null || [tests, fail, err, skip].some(Number.isNaN)) return NE("test output has malformed counts");
       if (fail > 0 || err > 0) return { status: "failed" };
-      ran += Math.max(0, tests - skip);
+      suite = { tests, skip, cases: 0, skips: 0 };
     }
-    if (!self) stack.push(name);
+    const owner = cur();
+    if (name === "testcase" && owner) owner.cases++;
+    if (name === "skipped" && owner) owner.skips++;
+    if (self) { if (suite) { const e = closeSuite(suite); if (e) return e; } }
+    else stack.push({ name, suite });
   }
   if (stack.length) return NE("test output is truncated");
   if (!suites) return NE("test output not recognised");
-  if (cases > 0 && cases - skips <= 0) return NE("test output reports no executed tests");
-  if (cases > 0 && skips > 0 && ran > cases - skips) return NE("skipped counts are inconsistent");
   return ran > 0 ? { status: "ok" } : NE("test output reports no executed tests");
 }
 
@@ -83,7 +109,7 @@ export function parseIngested(e) {
     // Any reported failure marker wins over a clean-looking suite; the contradiction is never ok.
     const gs = [...out.matchAll(/(\d{1,30}) tests? completed, (\d{1,30}) failed/gi)];
     if (gs.some((m) => Number(m[2]) > 0)) return { status: "failed" };
-    if (/> Task \S+ FAILED|There were failing tests|BUILD FAILED/.test(out)) return { status: "failed" };
+    if (/> Task \S+ FAILED|There were failing tests|BUILD FAILED|(^|[ \t])FAILED[ \t]*$/m.test(out)) return { status: "failed" };
     if (out.includes("<testsuite")) return junit(out);
     if (gs.length) return { status: "not-evaluated", why: "gradle summary lists no failures but no per-suite counts" };
     return { status: "not-evaluated", why: "test output not recognised" };
