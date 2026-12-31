@@ -226,3 +226,12 @@ test("#27 hardening 6: aggregate mismatch, skipped over tests and closing-tag at
   assert.equal(T(`${C}<testsuite tests="1" skipped="2" failures="0" errors="0"/>`).status, "not-evaluated");
   assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite failures="1">').status, "not-evaluated");
 });
+
+// #27 seventh review (70257af subagent): nested suite declarations and deep nesting cost.
+test("#27 hardening 7: contradictory nested suites and deep nesting are never ok and stay fast", () => {
+  assert.equal(T('<testsuites><testsuite tests="5" failures="0" errors="0"><testsuite tests="1" failures="0" errors="0" skipped="1"><testcase name="a"><skipped/></testcase></testsuite></testsuite></testsuites>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite></testsuite>').status, "ok");
+  const t0 = Date.now();
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0">' + "<a>".repeat(300000)).status, "not-evaluated");
+  assert.ok(Date.now() - t0 < 2000);
+});

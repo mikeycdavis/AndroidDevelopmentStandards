@@ -36,12 +36,13 @@ function junit(out) {
       ran += r.cases - r.skips;
     } else {
       if (r.skips > 0) return NE("declared counts disagree with testcase evidence");
-      ran += Math.max(0, r.tests - r.skip);
+      if (r.kids > 0) { if (r.tests !== r.sum_tests || r.skip !== r.sum_skipped) return NE("declared counts disagree with child suites"); }
+      else ran += r.tests - r.skip;
     }
     return null;
   };
-  const addAgg = (su) => { const par = stack[stack.length - 1]; if (par && par.agg) { par.agg.sum_tests += su.tests; par.agg.sum_skipped += su.skip; } };
-  const cur = () => { for (let k = stack.length - 1; k >= 0; k--) if (stack[k].suite) return stack[k].suite; return null; };
+  const addAgg = (su) => { const par = stack[stack.length - 1]; const t = par && (par.agg || par.suite); if (t) { t.sum_tests += su.tests; t.sum_skipped += su.skip; t.kids++; } };
+  const cur = () => (stack.length ? stack[stack.length - 1].owner : null);
   while (true) {
     const lt = out.indexOf("<", i);
     const text = out.slice(i, lt === -1 ? out.length : lt);
@@ -67,7 +68,7 @@ function junit(out) {
     let suite = null, agg = null;
     if (name === "testsuites") {
       const cnt = (k) => (k in at ? (/^\d{1,9}$/.test(at[k]) ? Number(at[k]) : NaN) : null);
-      agg = { tests: cnt("tests"), skipped: cnt("skipped"), sum_tests: 0, sum_skipped: 0 };
+      agg = { tests: cnt("tests"), skipped: cnt("skipped"), sum_tests: 0, sum_skipped: 0, kids: 0 };
       if (Number.isNaN(agg.tests) || Number.isNaN(agg.skipped)) return NE("test output has malformed counts");
       for (const k of ["failures", "errors"]) if (k in at) { if (!/^\d{1,9}$/.test(at[k])) return NE("test output has malformed counts"); if (Number(at[k]) > 0) return { status: "failed" }; }
     }
@@ -78,13 +79,13 @@ function junit(out) {
       if (tests === null || fail === null || err === null || [tests, fail, err, skip].some(Number.isNaN)) return NE("test output has malformed counts");
       if (fail > 0 || err > 0) return { status: "failed" };
       if (skip > tests) return NE("skipped exceeds tests");
-      suite = { tests, skip, cases: 0, skips: 0 };
+      suite = { tests, skip, cases: 0, skips: 0, sum_tests: 0, sum_skipped: 0, kids: 0 };
     }
     const owner = cur();
     if (name === "testcase" && owner) owner.cases++;
     if (name === "skipped" && owner) owner.skips++;
     if (self) { if (suite) { const e = closeSuite(suite); if (e) return e; addAgg(suite); } }
-    else stack.push({ name, suite, agg });
+    else { if (stack.length >= 200) return NE("test output is nested too deeply"); stack.push({ name, suite, agg, owner: suite ?? owner }); }
   }
   if (stack.length) return NE("test output is truncated");
   if (!suites) return NE("test output not recognised");
