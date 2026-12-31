@@ -28,9 +28,10 @@ export function verifyPin(pin, schemaPath) {
 // double-quoted and unique, and elements must balance; anything else is not-evaluated (never ok).
 function junit(out) {
   const NE = (why) => ({ status: "not-evaluated", why });
-  const TAG = /<(\/?)([A-Za-z][\w.-]*)((?:[ \t\r\n]+[\w.:-]+[ \t\r\n]*=[ \t\r\n]*"[^"<>]{0,4000}")*)[ \t\r\n]*(\/?)>/y;
+  const TAG = /<(\/?)([A-Za-z][\w.-]*)((?:[ \t\r\n]+[A-Za-z_][\w.:-]*[ \t\r\n]*=[ \t\r\n]*"[^"<>]{0,4000}")*)[ \t\r\n]*(\/?)>/y;
   const PROLOG = /<\?xml[ \t\r\n]+version="1\.[0-9]"(?:[ \t\r\n]+encoding="[A-Za-z][\w.-]{0,40}")?(?:[ \t\r\n]+standalone="(?:yes|no)")?[ \t\r\n]*\?>/y;
   const BADREF = /&(?!(?:amp|lt|gt|quot|apos|#[0-9]{1,7}|#x[0-9A-Fa-f]{1,6});)|\]\]>|[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
+  const CTRL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
   const legal = (c) => c === 9 || c === 10 || c === 13 || (c >= 0x20 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || (c >= 0x10000 && c <= 0x10ffff);
   const BADTEXT = { test: (t) => BADREF.test(t) || [...t.matchAll(/&#(x[0-9A-Fa-f]{1,6}|[0-9]{1,7});/g)].some((m) => !legal(m[1][0] === "x" ? parseInt(m[1].slice(1), 16) : Number(m[1]))) };
   const stack = []; // open elements: { name, suite? }
@@ -60,6 +61,7 @@ function junit(out) {
       const top = stack[stack.length - 1];
       const end = out.indexOf("]]>", i + 9);
       if (!top || (top.name !== "system-out" && top.name !== "system-err") || end === -1) return NE("CDATA is only accepted, terminated, inside system-out or system-err");
+      if (CTRL.test(out.slice(i + 9, end))) return NE("CDATA contains illegal XML characters");
       i = end + 3; continue;
     }
     PROLOG.lastIndex = i; if (PROLOG.test(out)) { if (prolog || stack.length || roots || out.slice(0, i).replace(/^\uFEFF/, "").trim() !== "") return NE("misplaced XML declaration"); prolog = true; i = PROLOG.lastIndex; continue; }
@@ -79,7 +81,7 @@ function junit(out) {
     if (name === "failure" || name === "error") return { status: "failed" };
     if (name === "flakyFailure" || name === "rerunFailure" || name === "flakyError" || name === "rerunError") return NE("flaky or rerun results need an owner decision");
     const at = Object.create(null);
-    for (const a of attrs.matchAll(/([\w.:-]+)[ \t\r\n]*=[ \t\r\n]*"([^"]*)"/g)) { if (a[1] in at) return NE("duplicate attribute"); at[a[1]] = a[2]; }
+    for (const a of attrs.matchAll(/([A-Za-z_][\w.:-]*)[ \t\r\n]*=[ \t\r\n]*"([^"]*)"/g)) { if (a[1] in at) return NE("duplicate attribute"); at[a[1]] = a[2]; }
     let suite = null, agg = null;
     if (name === "testsuites") {
       if (stack.length > 0 || self) return NE("unsupported testsuites structure");

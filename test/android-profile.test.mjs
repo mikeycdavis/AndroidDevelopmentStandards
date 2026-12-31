@@ -297,3 +297,12 @@ test("#27 hardening 13: illegal XML characters and numeric references are not ok
   for (const bad of ["a&#0;b", "a&#x110000;b", "a&#xD800;b", "a&#8;b", "a\u0000b", "a\u0001b"]) assert.equal(T(W(bad)).status, "not-evaluated", bad);
   for (const good of ["a&#9;b", "a&#x41;b", "a&#x10FFFF;b"]) assert.equal(T(W(good)).status, "ok", good);
 });
+
+test("#27 hardening 14: illegal characters inside CDATA and attribute names starting with a digit are not ok", () => {
+  const W = (inner) => `<testsuite tests="1" failures="0" errors="0"><testcase name="a"/><system-out>${inner}</system-out></testsuite>`;
+  assert.equal(T(W("<![CDATA[a\u0000b]]>")).status, "not-evaluated");
+  assert.equal(T(W("<![CDATA[a\u0001b]]>")).status, "not-evaluated");
+  assert.equal(T(W("<![CDATA[a\tb\r\n<failure/>]]>")).status, "ok");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0" 1="x"><testcase name="a"/></testsuite>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0" -a="x"><testcase name="a"/></testsuite>').status, "not-evaluated");
+});
