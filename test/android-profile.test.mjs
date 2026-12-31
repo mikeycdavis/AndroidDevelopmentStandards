@@ -133,18 +133,37 @@ test("#27 the profile rejects a failed test result and does not echo the output"
 // Criterion 5 (fixture-only): core 0.1.0 identity and execution-evidence rules still bind when the profile is present.
 test("criterion 5: missing or empty tests[] never passes", () => {
   needCore();
-  const a = good(); delete a.tests; assert.notEqual(run(a).verdict, "pass");
-  const b = good(); b.tests = []; assert.notEqual(run(b).verdict, "pass");
+  const a = good(); delete a.tests; assert.equal(run(a).verdict, "reject");
+  const b = good(); b.tests = []; assert.equal(run(b).verdict, "reject");
 });
 test("criterion 5: a required test with no testRuns[] entry, or a run for an unknown test, never passes", () => {
   needCore();
-  const a = good(); a.testRuns = []; assert.notEqual(run(a).verdict, "pass");
-  const b = good(); b.tests.push({ id: "t2" }); assert.notEqual(run(b).verdict, "pass");
-  const c = good(); c.testRuns[0].testId = "unknown"; assert.notEqual(run(c).verdict, "pass");
+  const a = good(); a.testRuns = []; assert.equal(run(a).verdict, "reject");
+  const b = good(); b.tests.push({ id: "t2" }); assert.equal(run(b).verdict, "reject");
+  const c = good(); c.testRuns[0].testId = "unknown"; assert.equal(run(c).verdict, "reject");
 });
 test("criterion 5: duplicate or blank test ids and a non-array testRuns never pass", () => {
   needCore();
-  const a = good(); a.tests = [{ id: "t1" }, { id: "t1" }]; assert.notEqual(run(a).verdict, "pass");
-  const b = good(); b.tests = [{ id: " " }]; assert.notEqual(run(b).verdict, "pass");
-  const c = good(); c.testRuns = "x"; assert.notEqual(run(c).verdict, "pass");
+  const a = good(); a.tests = [{ id: "t1" }, { id: "t1" }]; assert.equal(run(a).verdict, "reject");
+  const b = good(); b.tests = [{ id: " " }]; assert.equal(run(b).verdict, "reject");
+  const c = good(); c.testRuns = "x"; assert.equal(run(c).verdict, "reject");
+});
+
+// #27 review hardening (independent review of b9628a8): incomplete or contradictory evidence is never ok.
+test("#27 hardening: all-skipped suites, comments, CDATA and truncation after a complete tag are not ok", () => {
+  assert.equal(T('<testsuite tests="3" skipped="3" failures="0" errors="0"/>').status, "not-evaluated");
+  assert.equal(T('<!-- <testsuite tests="5" failures="0" errors="0"> -->').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><![CDATA[x]]></testsuite>').status, "not-evaluated");
+  assert.equal(T('<testsuites><testsuite tests="3" failures="0" errors="0"><testcase name="a"/>').status, "not-evaluated");
+});
+test("#27 hardening: failure or error elements and mixed Gradle failures win over a clean suite", () => {
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"><failure/></testcase></testsuite>').status, "failed");
+  assert.equal(T('<testsuite tests="3" failures="0" errors="0"/>\n5 tests completed, 2 failed').status, "failed");
+  assert.equal(T('<testsuite x-tests="9" failures="0" errors="0"/>').status, "not-evaluated");
+});
+test("#27 hardening: oversized or adversarial output is bounded and not-evaluated", () => {
+  const t0 = Date.now();
+  assert.equal(T("<testsuite ".repeat(60000)).status, "not-evaluated");
+  assert.equal(T("1".repeat(100000)).status, "not-evaluated");
+  assert.ok(Date.now() - t0 < 2000);
 });

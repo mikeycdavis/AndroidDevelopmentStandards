@@ -42,20 +42,27 @@ export function parseIngested(e) {
   if (e.tool === "test") {
     // JUnit XML <testsuite tests= failures= errors=> (supplied file text) or a Gradle "N tests completed, M failed" line.
     if (e.exitCode !== 0) return { status: "failed" };
-    const suites = [...out.matchAll(/<testsuite\b[^>]*>/g)].map((m) => m[0]);
+    if (out.length > 1048576) return { status: "not-evaluated", why: "test output exceeds the size limit" };
+    // Any reported Gradle failure wins over a clean-looking suite; the contradiction is never ok.
+    const g = /(\d{1,9}) tests? completed, (\d{1,9}) failed/i.exec(out);
+    if (g && Number(g[2]) > 0) return { status: "failed" };
+    if (/<(failure|error)\b/.test(out)) return { status: "failed" };
+    const suites = [...out.matchAll(/<testsuite\s[^<>]{0,2000}>/g)].map((m) => m[0]);
     if (suites.length) {
-      let total = 0;
+      if (/<!--|<!\[CDATA\[/.test(out)) return { status: "not-evaluated", why: "test output has comments or CDATA" };
+      const open = suites.filter((t) => !t.endsWith("/>")).length;
+      if ((out.match(/<\/testsuite>/g) ?? []).length < open) return { status: "not-evaluated", why: "test output is truncated" };
+      let ran = 0;
       for (const t of suites) {
-        const n = (k) => { const m = new RegExp("\\b" + k + '="(\\d+)"').exec(t); return m ? Number(m[1]) : null; };
-        const tests = n("tests"), fail = n("failures"), err = n("errors");
-        if (tests === null || fail === null || err === null || !t.endsWith(">")) return { status: "not-evaluated", why: "test output has malformed counts" };
+        const n = (k) => { const m = new RegExp("\\s" + k + '="(\\d{1,9})"').exec(t); return m ? Number(m[1]) : null; };
+        const tests = n("tests"), fail = n("failures"), err = n("errors"), skip = n("skipped") ?? 0;
+        if (tests === null || fail === null || err === null) return { status: "not-evaluated", why: "test output has malformed counts" };
         if (fail > 0 || err > 0) return { status: "failed" };
-        total += tests;
+        ran += Math.max(0, tests - skip);
       }
-      return total > 0 ? { status: "ok" } : { status: "not-evaluated", why: "test output reports zero tests" };
+      return ran > 0 ? { status: "ok" } : { status: "not-evaluated", why: "test output reports no executed tests" };
     }
-    const g = /(\d+) tests? completed, (\d+) failed/i.exec(out);
-    if (g) return Number(g[2]) > 0 ? { status: "failed" } : { status: "not-evaluated", why: "gradle summary lists no failures but no per-suite counts" };
+    if (g) return { status: "not-evaluated", why: "gradle summary lists no failures but no per-suite counts" };
     return { status: "not-evaluated", why: "test output not recognised" };
   }
   return { status: "not-evaluated", why: "unknown tool " + String(e.tool) };
