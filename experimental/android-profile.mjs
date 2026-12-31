@@ -30,7 +30,9 @@ function junit(out) {
   const NE = (why) => ({ status: "not-evaluated", why });
   const TAG = /<(\/?)([A-Za-z][\w.-]*)((?:[ \t\r\n]+[\w.:-]+[ \t\r\n]*=[ \t\r\n]*"[^"<>]{0,4000}")*)[ \t\r\n]*(\/?)>/y;
   const PROLOG = /<\?xml[ \t\r\n]+version="1\.[0-9]"(?:[ \t\r\n]+encoding="[A-Za-z][\w.-]{0,40}")?(?:[ \t\r\n]+standalone="(?:yes|no)")?[ \t\r\n]*\?>/y;
-  const BADTEXT = /&(?!(?:amp|lt|gt|quot|apos|#[0-9]{1,7}|#x[0-9A-Fa-f]{1,6});)|\]\]>/;
+  const BADREF = /&(?!(?:amp|lt|gt|quot|apos|#[0-9]{1,7}|#x[0-9A-Fa-f]{1,6});)|\]\]>|[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/;
+  const legal = (c) => c === 9 || c === 10 || c === 13 || (c >= 0x20 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || (c >= 0x10000 && c <= 0x10ffff);
+  const BADTEXT = { test: (t) => BADREF.test(t) || [...t.matchAll(/&#(x[0-9A-Fa-f]{1,6}|[0-9]{1,7});/g)].some((m) => !legal(m[1][0] === "x" ? parseInt(m[1].slice(1), 16) : Number(m[1]))) };
   const stack = []; // open elements: { name, suite? }
   let ran = 0, suites = 0, roots = 0, multiRoot = false, prolog = false, i = 0;
   const closeSuite = (r) => { // reconcile one suite's declared counts with its own direct testcase evidence

@@ -291,3 +291,9 @@ test("#27 hardening 12: bare ampersands, stray ]]> and malformed declarations ar
   assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a &amp; b &#38; &lt;"/><system-out>x &gt; y &amp; z</system-out></testsuite>').status, "ok");
   assert.equal(T('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite>').status, "ok");
 });
+
+test("#27 hardening 13: illegal XML characters and numeric references are not ok", () => {
+  const W = (n) => `<testsuite tests="1" failures="0" errors="0"><testcase name="${n}"/></testsuite>`;
+  for (const bad of ["a&#0;b", "a&#x110000;b", "a&#xD800;b", "a&#8;b", "a\u0000b", "a\u0001b"]) assert.equal(T(W(bad)).status, "not-evaluated", bad);
+  for (const good of ["a&#9;b", "a&#x41;b", "a&#x10FFFF;b"]) assert.equal(T(W(good)).status, "ok", good);
+});
