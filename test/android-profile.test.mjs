@@ -250,3 +250,11 @@ test("#27 hardening 9: more than one root element is not ok", () => {
   assert.equal(T(`<testsuites tests="99" failures="0"/>${C}`).status, "not-evaluated");
   assert.equal(T(C).status, "ok");
 });
+
+// #27 ninth review (Codex): structural placement of suites, testcases and skip markers.
+test("#27 hardening 10: misplaced suites, testcases and duplicate or misplaced skip markers are not ok", () => {
+  assert.equal(T('<testsuites tests="0" skipped="0"><wrapper><testsuite tests="1" failures="0" errors="0"/></wrapper></testsuites>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="3" skipped="2" failures="0" errors="0"><testcase name="a"><skipped/><skipped/></testcase><testcase name="b"/><testcase name="c"/></testsuite>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" skipped="1" failures="0" errors="0"><skipped/><testcase name="a"/></testsuite>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><w><testcase name="a"/></w></testsuite>').status, "not-evaluated");
+});

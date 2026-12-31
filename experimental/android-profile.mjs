@@ -85,8 +85,10 @@ function junit(out) {
       suite = { tests, skip, cases: 0, skips: 0, sum_tests: 0, sum_skipped: 0, kids: 0 };
     }
     const owner = cur();
-    if (name === "testcase" && owner) owner.cases++;
-    if (name === "skipped" && owner) owner.skips++;
+    const top2 = stack[stack.length - 1];
+    if (name === "testsuite" && top2 && top2.name !== "testsuites" && top2.name !== "testsuite") return NE("suite is not a child of testsuites or testsuite");
+    if (name === "testcase") { if (!top2 || top2.name !== "testsuite") return NE("testcase is not a direct child of a testsuite"); owner.cases++; }
+    if (name === "skipped") { if (!top2 || top2.name !== "testcase" || top2.skipSeen) return NE("misplaced or duplicate skipped marker"); top2.skipSeen = true; owner.skips++; }
     if (self) { if (suite) { const e = closeSuite(suite); if (e) return e; addAgg(suite); } }
     else { if (stack.length >= 200) return NE("test output is nested too deeply"); stack.push({ name, suite, agg, owner: suite ?? owner }); }
   }
