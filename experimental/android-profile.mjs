@@ -39,6 +39,25 @@ export function parseIngested(e) {
     if (m) return Number(m[1]) > 0 || e.exitCode !== 0 ? { status: "failed" } : { status: "ok" };
     return e.exitCode !== 0 ? { status: "failed" } : { status: "not-evaluated", why: "lint output not recognised" };
   }
+  if (e.tool === "test") {
+    // JUnit XML <testsuite tests= failures= errors=> (supplied file text) or a Gradle "N tests completed, M failed" line.
+    if (e.exitCode !== 0) return { status: "failed" };
+    const suites = [...out.matchAll(/<testsuite\b[^>]*>/g)].map((m) => m[0]);
+    if (suites.length) {
+      let total = 0;
+      for (const t of suites) {
+        const n = (k) => { const m = new RegExp("\\b" + k + '="(\\d+)"').exec(t); return m ? Number(m[1]) : null; };
+        const tests = n("tests"), fail = n("failures"), err = n("errors");
+        if (tests === null || fail === null || err === null || !t.endsWith(">")) return { status: "not-evaluated", why: "test output has malformed counts" };
+        if (fail > 0 || err > 0) return { status: "failed" };
+        total += tests;
+      }
+      return total > 0 ? { status: "ok" } : { status: "not-evaluated", why: "test output reports zero tests" };
+    }
+    const g = /(\d+) tests? completed, (\d+) failed/i.exec(out);
+    if (g) return Number(g[2]) > 0 ? { status: "failed" } : { status: "not-evaluated", why: "gradle summary lists no failures but no per-suite counts" };
+    return { status: "not-evaluated", why: "test output not recognised" };
+  }
   return { status: "not-evaluated", why: "unknown tool " + String(e.tool) };
 }
 

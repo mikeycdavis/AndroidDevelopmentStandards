@@ -96,3 +96,55 @@ test("a hostile record is not read by the profile: accessors are never invoked",
   Object.defineProperty(r.android, "codeSigning", { enumerable: true, get() { calls++; return {}; } });
   assert.equal(run(r).verdict, "reject"); assert.equal(calls, 0);
 });
+
+// #27: ingestion parser for test output (frozen #4 criterion 3 names "test outputs"). Reads supplied text only.
+const T = (output, exitCode = 0) => parseIngested({ tool: "test", exitCode, output });
+const JU_OK = '<?xml version="1.0"?><testsuite name="a.B" tests="3" skipped="0" failures="0" errors="0"><testcase name="x"/></testsuite>';
+test("#27 positive: JUnit XML with tests run and no failures is ok", () => {
+  assert.equal(T(JU_OK).status, "ok");
+  assert.equal(T('<testsuites><testsuite tests="2" failures="0" errors="0"/><testsuite tests="1" failures="0" errors="0"/></testsuites>').status, "ok");
+});
+test("#27 positive: failures or errors, or a non-zero exit code, are failed", () => {
+  assert.equal(T('<testsuite tests="3" failures="1" errors="0"/>').status, "failed");
+  assert.equal(T('<testsuite tests="3" failures="0" errors="2"/>').status, "failed");
+  assert.equal(T(JU_OK, 1).status, "failed");
+  assert.equal(T("5 tests completed, 2 failed\nFAILURE: Build failed with an exception.", 1).status, "failed");
+});
+test("#27 malformed: zero tests, bad counts and truncated XML are never ok", () => {
+  assert.equal(T('<testsuite tests="0" failures="0" errors="0"/>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="x" failures="0" errors="0"/>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="3" failures="0"').status, "not-evaluated");
+  assert.equal(T("").status, "not-evaluated");
+  assert.equal(T('<testsuite tests="3" failures="0" errors="0"/><testsuite tests="1" failures="1" errors="0"/>').status, "failed");
+});
+test("#27 unsupported: BUILD SUCCESSFUL without test counts and other formats are not-evaluated", () => {
+  assert.equal(T("BUILD SUCCESSFUL in 5s").status, "not-evaluated");
+  assert.equal(T('{"tests":3,"failures":0}').status, "not-evaluated");
+  assert.equal(parseIngested({ tool: "test", exitCode: "0", output: JU_OK }).status, "not-evaluated");
+});
+test("#27 the profile rejects a failed test result and does not echo the output", () => {
+  needCore();
+  const r = good(); r.android.ingested.push({ tool: "test", exitCode: 1, output: '<testsuite tests="3" failures="1" errors="0"/>' });
+  const v = run(r); assert.equal(v.verdict, "reject"); assert.ok(v.errors.some((e) => /failed test result/.test(e)));
+  const u = good(); u.android.ingested.push({ tool: "test", exitCode: 0, output: "BUILD SUCCESSFUL" });
+  assert.equal(run(u).verdict, "not-evaluated");
+});
+
+// Criterion 5 (fixture-only): core 0.1.0 identity and execution-evidence rules still bind when the profile is present.
+test("criterion 5: missing or empty tests[] never passes", () => {
+  needCore();
+  const a = good(); delete a.tests; assert.notEqual(run(a).verdict, "pass");
+  const b = good(); b.tests = []; assert.notEqual(run(b).verdict, "pass");
+});
+test("criterion 5: a required test with no testRuns[] entry, or a run for an unknown test, never passes", () => {
+  needCore();
+  const a = good(); a.testRuns = []; assert.notEqual(run(a).verdict, "pass");
+  const b = good(); b.tests.push({ id: "t2" }); assert.notEqual(run(b).verdict, "pass");
+  const c = good(); c.testRuns[0].testId = "unknown"; assert.notEqual(run(c).verdict, "pass");
+});
+test("criterion 5: duplicate or blank test ids and a non-array testRuns never pass", () => {
+  needCore();
+  const a = good(); a.tests = [{ id: "t1" }, { id: "t1" }]; assert.notEqual(run(a).verdict, "pass");
+  const b = good(); b.tests = [{ id: " " }]; assert.notEqual(run(b).verdict, "pass");
+  const c = good(); c.testRuns = "x"; assert.notEqual(run(c).verdict, "pass");
+});
