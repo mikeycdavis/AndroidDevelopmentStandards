@@ -217,3 +217,12 @@ test("#27 hardening 5: root testsuites counts, prefixed failures, per-test FAILE
   assert.equal(T('<testsuite tests="1" failures="0" errors="0" constructor="1" toString="2"><testcase name="a"/></testsuite>').status, "ok");
   assert.equal(T(`<testsuites tests="1" failures="0" errors="0">${C}</testsuites>`).status, "ok");
 });
+
+// #27 sixth review (70257af, Codex): aggregate counts, impossible skipped counts, closing-tag attributes.
+test("#27 hardening 6: aggregate mismatch, skipped over tests and closing-tag attributes are never ok", () => {
+  const C = '<testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite>';
+  assert.equal(T(`<testsuites tests="10" failures="0" errors="0">${C}</testsuites>`).status, "not-evaluated");
+  assert.equal(T(`<testsuites tests="2" failures="0" errors="0">${C}${C}</testsuites>`).status, "ok");
+  assert.equal(T(`${C}<testsuite tests="1" skipped="2" failures="0" errors="0"/>`).status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite failures="1">').status, "not-evaluated");
+});

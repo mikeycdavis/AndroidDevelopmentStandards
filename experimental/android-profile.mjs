@@ -40,6 +40,7 @@ function junit(out) {
     }
     return null;
   };
+  const addAgg = (su) => { const par = stack[stack.length - 1]; if (par && par.agg) { par.agg.sum_tests += su.tests; par.agg.sum_skipped += su.skip; } };
   const cur = () => { for (let k = stack.length - 1; k >= 0; k--) if (stack[k].suite) return stack[k].suite; return null; };
   while (true) {
     const lt = out.indexOf("<", i);
@@ -54,16 +55,20 @@ function junit(out) {
     const [, close, name, attrs, self] = m;
     if (close) {
       const top = stack.pop();
-      if (self || !top || top.name !== name) return NE("test output is not well-formed XML");
-      if (top.suite) { const e = closeSuite(top.suite); if (e) return e; }
+      if (self || attrs.trim() !== "" || !top || top.name !== name) return NE("test output is not well-formed XML");
+      if (top.suite) { const e = closeSuite(top.suite); if (e) return e; addAgg(top.suite); }
+      if (top.agg) { for (const k of ["tests", "skipped"]) if (top.agg[k] !== null && top.agg[k] !== top.agg["sum_" + k]) return NE("aggregate counts disagree with child suites"); }
       continue;
     }
     if (name === "failure" || name === "error") return { status: "failed" };
     if (name === "flakyFailure" || name === "rerunFailure" || name === "flakyError" || name === "rerunError") return NE("flaky or rerun results need an owner decision");
     const at = Object.create(null);
     for (const a of attrs.matchAll(/([\w.:-]+)[ \t\r\n]*=[ \t\r\n]*"([^"]*)"/g)) { if (a[1] in at) return NE("duplicate attribute"); at[a[1]] = a[2]; }
-    let suite = null;
+    let suite = null, agg = null;
     if (name === "testsuites") {
+      const cnt = (k) => (k in at ? (/^\d{1,9}$/.test(at[k]) ? Number(at[k]) : NaN) : null);
+      agg = { tests: cnt("tests"), skipped: cnt("skipped"), sum_tests: 0, sum_skipped: 0 };
+      if (Number.isNaN(agg.tests) || Number.isNaN(agg.skipped)) return NE("test output has malformed counts");
       for (const k of ["failures", "errors"]) if (k in at) { if (!/^\d{1,9}$/.test(at[k])) return NE("test output has malformed counts"); if (Number(at[k]) > 0) return { status: "failed" }; }
     }
     if (name === "testsuite") {
@@ -72,13 +77,14 @@ function junit(out) {
       const tests = n("tests"), fail = n("failures"), err = n("errors"), skip = n("skipped") ?? 0;
       if (tests === null || fail === null || err === null || [tests, fail, err, skip].some(Number.isNaN)) return NE("test output has malformed counts");
       if (fail > 0 || err > 0) return { status: "failed" };
+      if (skip > tests) return NE("skipped exceeds tests");
       suite = { tests, skip, cases: 0, skips: 0 };
     }
     const owner = cur();
     if (name === "testcase" && owner) owner.cases++;
     if (name === "skipped" && owner) owner.skips++;
-    if (self) { if (suite) { const e = closeSuite(suite); if (e) return e; } }
-    else stack.push({ name, suite });
+    if (self) { if (suite) { const e = closeSuite(suite); if (e) return e; addAgg(suite); } }
+    else stack.push({ name, suite, agg });
   }
   if (stack.length) return NE("test output is truncated");
   if (!suites) return NE("test output not recognised");
