@@ -31,6 +31,7 @@ function junit(out) {
   const stack = []; // open elements: { name, suite? }
   let ran = 0, suites = 0, i = 0;
   const closeSuite = (r) => { // reconcile one suite's declared counts with its own direct testcase evidence
+    if (r.cases > 0 && r.kids > 0) return NE("suite mixes testcases with child suites");
     if (r.cases > 0) {
       if (r.tests !== r.cases || r.skip !== r.skips) return NE("declared counts disagree with testcase evidence");
       ran += r.cases - r.skips;
@@ -67,6 +68,7 @@ function junit(out) {
     for (const a of attrs.matchAll(/([\w.:-]+)[ \t\r\n]*=[ \t\r\n]*"([^"]*)"/g)) { if (a[1] in at) return NE("duplicate attribute"); at[a[1]] = a[2]; }
     let suite = null, agg = null;
     if (name === "testsuites") {
+      if (stack.length > 0 || self) return NE("unsupported testsuites structure");
       const cnt = (k) => (k in at ? (/^\d{1,9}$/.test(at[k]) ? Number(at[k]) : NaN) : null);
       agg = { tests: cnt("tests"), skipped: cnt("skipped"), sum_tests: 0, sum_skipped: 0, kids: 0 };
       if (Number.isNaN(agg.tests) || Number.isNaN(agg.skipped)) return NE("test output has malformed counts");

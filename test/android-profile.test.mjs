@@ -235,3 +235,11 @@ test("#27 hardening 7: contradictory nested suites and deep nesting are never ok
   assert.equal(T('<testsuite tests="1" failures="0" errors="0">' + "<a>".repeat(300000)).status, "not-evaluated");
   assert.ok(Date.now() - t0 < 2000);
 });
+
+// #27 eighth review (Codex): unsupported structures are not-evaluated rather than reconciled.
+test("#27 hardening 8: nested or self-closing testsuites and suites mixing testcases with child suites are not ok", () => {
+  const S = '<testsuite tests="1" failures="0" errors="0"/>';
+  assert.equal(T(`<testsuites>${S}<testsuites tests="10" skipped="20"/></testsuites>`).status, "not-evaluated");
+  assert.equal(T(`<testsuites tests="1"><testsuites tests="1">${S}</testsuites></testsuites>`).status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"/><testsuite tests="5" failures="0" errors="0"/></testsuite>').status, "not-evaluated");
+});
