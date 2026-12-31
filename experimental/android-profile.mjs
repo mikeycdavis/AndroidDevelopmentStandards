@@ -29,7 +29,7 @@ function junit(out) {
   const TAG = /<(\/?)([A-Za-z][\w.-]*)((?:[ \t\r\n]+[\w.:-]+[ \t\r\n]*=[ \t\r\n]*"[^"<>]{0,4000}")*)[ \t\r\n]*(\/?)>/y;
   const PROLOG = /<\?xml[^<>?]{0,500}\?>/y;
   const stack = []; // open elements: { name, suite? }
-  let ran = 0, suites = 0, i = 0;
+  let ran = 0, suites = 0, roots = 0, multiRoot = false, i = 0;
   const closeSuite = (r) => { // reconcile one suite's declared counts with its own direct testcase evidence
     if (r.cases > 0 && r.kids > 0) return NE("suite mixes testcases with child suites");
     if (r.cases > 0) {
@@ -55,6 +55,7 @@ function junit(out) {
     if (!m) return NE("test output is not well-formed XML");
     i = TAG.lastIndex;
     const [, close, name, attrs, self] = m;
+    if (!close && stack.length === 0 && ++roots > 1) multiRoot = true; // a failure later in the text still wins; otherwise not-evaluated
     if (close) {
       const top = stack.pop();
       if (self || attrs.trim() !== "" || !top || top.name !== name) return NE("test output is not well-formed XML");
@@ -90,6 +91,7 @@ function junit(out) {
     else { if (stack.length >= 200) return NE("test output is nested too deeply"); stack.push({ name, suite, agg, owner: suite ?? owner }); }
   }
   if (stack.length) return NE("test output is truncated");
+  if (multiRoot) return NE("test output has more than one root element");
   if (!suites) return NE("test output not recognised");
   return ran > 0 ? { status: "ok" } : NE("test output reports no executed tests");
 }

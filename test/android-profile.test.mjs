@@ -243,3 +243,10 @@ test("#27 hardening 8: nested or self-closing testsuites and suites mixing testc
   assert.equal(T(`<testsuites tests="1"><testsuites tests="1">${S}</testsuites></testsuites>`).status, "not-evaluated");
   assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"/><testsuite tests="5" failures="0" errors="0"/></testsuite>').status, "not-evaluated");
 });
+
+test("#27 hardening 9: more than one root element is not ok", () => {
+  const C = '<testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite>';
+  assert.equal(T(C + C).status, "not-evaluated");
+  assert.equal(T(`<testsuites tests="99" failures="0"/>${C}`).status, "not-evaluated");
+  assert.equal(T(C).status, "ok");
+});
