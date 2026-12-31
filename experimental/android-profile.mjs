@@ -22,6 +22,43 @@ export function verifyPin(pin, schemaPath) {
 }
 
 // Criterion 3: parsers read supplied output {tool, exitCode, output}. Unrecognised output is not-evaluated, never ok.
+// Strict JUnit XML reader over supplied text: every "<" must open a well-formed tag (no comments, CDATA or DTD), attributes are
+// double-quoted and unique, and elements must balance; anything else is not-evaluated (never ok).
+function junit(out) {
+  const NE = (why) => ({ status: "not-evaluated", why });
+  const TAG = /<(\/?)([A-Za-z][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*"[^"<>]{0,4000}")*)\s*(\/?)>/y;
+  const PROLOG = /<\?xml[^<>?]{0,500}\?>/y;
+  const stack = []; let ran = 0, cases = 0, skips = 0, suites = 0, i = 0;
+  while ((i = out.indexOf("<", i)) !== -1) {
+    PROLOG.lastIndex = i; if (PROLOG.test(out)) { i = PROLOG.lastIndex; continue; }
+    TAG.lastIndex = i; const m = TAG.exec(out);
+    if (!m) return NE("test output is not well-formed XML");
+    i = TAG.lastIndex;
+    const [, close, name, attrs, self] = m;
+    if (close) { if (self || stack.pop() !== name) return NE("test output is not well-formed XML"); continue; }
+    if (name === "failure" || name === "error") return { status: "failed" };
+    if (name === "flakyFailure" || name === "rerunFailure" || name === "flakyError" || name === "rerunError") return NE("flaky or rerun results need an owner decision");
+    const at = {};
+    for (const a of attrs.matchAll(/([\w.:-]+)\s*=\s*"([^"]*)"/g)) { if (a[1] in at) return NE("duplicate attribute"); at[a[1]] = a[2]; }
+    if (name === "testcase") cases++;
+    if (name === "skipped") skips++;
+    if (name === "testsuite") {
+      suites++;
+      const n = (k) => (k in at ? (/^\d{1,9}$/.test(at[k]) ? Number(at[k]) : NaN) : null);
+      const tests = n("tests"), fail = n("failures"), err = n("errors"), skip = n("skipped") ?? 0;
+      if (tests === null || fail === null || err === null || [tests, fail, err, skip].some(Number.isNaN)) return NE("test output has malformed counts");
+      if (fail > 0 || err > 0) return { status: "failed" };
+      ran += Math.max(0, tests - skip);
+    }
+    if (!self) stack.push(name);
+  }
+  if (stack.length) return NE("test output is truncated");
+  if (!suites) return NE("test output not recognised");
+  if (cases > 0 && cases - skips <= 0) return NE("test output reports no executed tests");
+  if (cases > 0 && skips > 0 && ran > cases - skips) return NE("skipped counts are inconsistent");
+  return ran > 0 ? { status: "ok" } : NE("test output reports no executed tests");
+}
+
 export function parseIngested(e) {
   if (!isObj(e) || typeof e.output !== "string" || !Number.isInteger(e.exitCode)) return { status: "not-evaluated", why: "ingested entry needs tool, integer exitCode and string output" };
   const out = e.output;
@@ -43,28 +80,12 @@ export function parseIngested(e) {
     // JUnit XML <testsuite tests= failures= errors=> (supplied file text) or a Gradle "N tests completed, M failed" line.
     if (e.exitCode !== 0) return { status: "failed" };
     if (out.length > 1048576) return { status: "not-evaluated", why: "test output exceeds the size limit" };
-    // Any reported Gradle failure wins over a clean-looking suite; the contradiction is never ok.
-    const gs = [...out.matchAll(/(\d{1,9}) tests? completed, (\d{1,9}) failed/gi)];
-    const g = gs[0];
+    // Any reported failure marker wins over a clean-looking suite; the contradiction is never ok.
+    const gs = [...out.matchAll(/(\d{1,30}) tests? completed, (\d{1,30}) failed/gi)];
     if (gs.some((m) => Number(m[2]) > 0)) return { status: "failed" };
-    if (/<(failure|error)\b/.test(out)) return { status: "failed" };
-    const suites = [...out.matchAll(/<testsuite\s[^<>]{0,2000}>/g)].map((m) => m[0]);
-    if (suites.length) {
-      if (/<!--|<!\[CDATA\[/.test(out)) return { status: "not-evaluated", why: "test output has comments or CDATA" };
-      const open = suites.filter((t) => !t.endsWith("/>")).length;
-      if ((out.match(/<\/testsuite>/g) ?? []).length < open) return { status: "not-evaluated", why: "test output is truncated" };
-      if (suites.some((t) => t.includes("'"))) return { status: "not-evaluated", why: "test output uses single-quoted attributes" };
-      let ran = 0;
-      for (const t of suites) {
-        const n = (k) => { const m = new RegExp("\\s" + k + '="(\\d{1,9})"').exec(t); return m ? Number(m[1]) : null; };
-        const tests = n("tests"), fail = n("failures"), err = n("errors"), skip = n("skipped") ?? 0;
-        if (tests === null || fail === null || err === null) return { status: "not-evaluated", why: "test output has malformed counts" };
-        if (fail > 0 || err > 0) return { status: "failed" };
-        ran += Math.max(0, tests - skip);
-      }
-      return ran > 0 ? { status: "ok" } : { status: "not-evaluated", why: "test output reports no executed tests" };
-    }
-    if (g) return { status: "not-evaluated", why: "gradle summary lists no failures but no per-suite counts" };
+    if (/> Task \S+ FAILED|There were failing tests|BUILD FAILED/.test(out)) return { status: "failed" };
+    if (out.includes("<testsuite")) return junit(out);
+    if (gs.length) return { status: "not-evaluated", why: "gradle summary lists no failures but no per-suite counts" };
     return { status: "not-evaluated", why: "test output not recognised" };
   }
   return { status: "not-evaluated", why: "unknown tool " + String(e.tool) };

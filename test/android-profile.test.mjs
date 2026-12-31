@@ -174,3 +174,21 @@ test("#27 hardening 2: a single-quoted decoy attribute and a later Gradle failur
   assert.equal(T('<testsuite tests="3" failures="0" errors="0"/>\n1 tests completed, 0 failed\n3 tests completed, 2 failed').status, "failed");
   assert.equal(T("5 tests completed, 0 failed\n3 tests completed, 2 failed").status, "failed");
 });
+
+// #27 third review (b54fac4, subagent + Codex): structural strictness.
+test("#27 hardening 3: structurally invalid or contradictory XML and Gradle markers are never ok", () => {
+  const S = '<testsuite tests="1" failures="0" errors="0"/>';
+  assert.equal(T(`<testsuites>${S}<testsuite tests="2" failures="1"`).status, "not-evaluated"); // truncated after a complete suite
+  assert.equal(T('<testsuite tests="3" skipped = "3" failures="0" errors="0"/>').status, "not-evaluated"); // spaced attribute still counts
+  assert.equal(T('<testsuite tests="1" failures="0" failures="1" errors="0"/>').status, "not-evaluated"); // duplicate attribute
+  assert.equal(T(`${S}\n3 tests completed, 1000000000 failed`).status, "failed"); // ten digit count
+  assert.equal(T(`${S}\n> Task :app:test FAILED`).status, "failed");
+  assert.equal(T(`${S}\nThere were failing tests. See the report`).status, "failed");
+  assert.equal(T('<testsuite tests="1" skipped="0" failures="0" errors="0"><testcase name="a"><skipped/></testcase></testsuite>').status, "not-evaluated");
+  assert.equal(T('<testsuite name="</testsuite>" tests="1" failures="0" errors="0"><testcase name="a"/>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"><flakyFailure/></testcase></testsuite>').status, "not-evaluated");
+});
+test("#27 hardening 3: positive controls still ok", () => {
+  assert.equal(T('<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="a" tests="2" skipped="1" failures="0" errors="0"><testcase name="x"/><testcase name="y"><skipped/></testcase><system-out>a &lt; b > c</system-out></testsuite>').status, "ok");
+  assert.equal(T('<testsuites><testsuite tests="2" failures="0" errors="0"><testcase name="a"/><testcase name="b"/></testsuite></testsuites>').status, "ok");
+});
