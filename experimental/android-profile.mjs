@@ -44,14 +44,16 @@ export function parseIngested(e) {
     if (e.exitCode !== 0) return { status: "failed" };
     if (out.length > 1048576) return { status: "not-evaluated", why: "test output exceeds the size limit" };
     // Any reported Gradle failure wins over a clean-looking suite; the contradiction is never ok.
-    const g = /(\d{1,9}) tests? completed, (\d{1,9}) failed/i.exec(out);
-    if (g && Number(g[2]) > 0) return { status: "failed" };
+    const gs = [...out.matchAll(/(\d{1,9}) tests? completed, (\d{1,9}) failed/gi)];
+    const g = gs[0];
+    if (gs.some((m) => Number(m[2]) > 0)) return { status: "failed" };
     if (/<(failure|error)\b/.test(out)) return { status: "failed" };
     const suites = [...out.matchAll(/<testsuite\s[^<>]{0,2000}>/g)].map((m) => m[0]);
     if (suites.length) {
       if (/<!--|<!\[CDATA\[/.test(out)) return { status: "not-evaluated", why: "test output has comments or CDATA" };
       const open = suites.filter((t) => !t.endsWith("/>")).length;
       if ((out.match(/<\/testsuite>/g) ?? []).length < open) return { status: "not-evaluated", why: "test output is truncated" };
+      if (suites.some((t) => t.includes("'"))) return { status: "not-evaluated", why: "test output uses single-quoted attributes" };
       let ran = 0;
       for (const t of suites) {
         const n = (k) => { const m = new RegExp("\\s" + k + '="(\\d{1,9})"').exec(t); return m ? Number(m[1]) : null; };

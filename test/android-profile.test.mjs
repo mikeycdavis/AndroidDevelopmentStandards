@@ -167,3 +167,10 @@ test("#27 hardening: oversized or adversarial output is bounded and not-evaluate
   assert.equal(T("1".repeat(100000)).status, "not-evaluated");
   assert.ok(Date.now() - t0 < 2000);
 });
+
+// #27 second review (3a8923c): decoy attributes and later Gradle summary lines.
+test("#27 hardening 2: a single-quoted decoy attribute and a later Gradle failure line are not ok", () => {
+  assert.equal(T(`<testsuite name='x failures="0" errors="0" tests="3"' tests="3" failures="2" errors="0"></testsuite>`).status, "not-evaluated");
+  assert.equal(T('<testsuite tests="3" failures="0" errors="0"/>\n1 tests completed, 0 failed\n3 tests completed, 2 failed').status, "failed");
+  assert.equal(T("5 tests completed, 0 failed\n3 tests completed, 2 failed").status, "failed");
+});
