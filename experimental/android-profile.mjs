@@ -22,8 +22,7 @@ export function verifyPin(pin, schemaPath) {
 }
 
 // Criterion 3: parsers read supplied output {tool, exitCode, output}. Unrecognised output is not-evaluated, never ok.
-// Documented trade-offs (fixture-only, #27): summary-only suites (tests=N, no testcases) are accepted; comments, CDATA (so Gradle's
-// standard empty <system-out> CDATA) and attribute values over 4000 characters are not-evaluated; failure text such as BUILD FAILED or a
+// Documented trade-offs (fixture-only, #27): summary-only suites (tests=N, no testcases) are accepted; comments, CDATA outside system-out/system-err (inside them it is inert text; reversible coordinator decision) and attribute values over 4000 characters are not-evaluated; failure text such as BUILD FAILED or a
 // trailing FAILED line anywhere in the supplied text fails conservatively; flaky/rerun elements need an owner decision.
 // Strict JUnit XML reader over supplied text: every "<" must open a well-formed tag (no comments, CDATA or DTD), attributes are
 // double-quoted and unique, and elements must balance; anything else is not-evaluated (never ok).
@@ -53,6 +52,12 @@ function junit(out) {
     if (stack.length === 0 && text.trim() !== "") return NE("test output has text outside the XML document");
     if (lt === -1) break;
     i = lt;
+    if (out.startsWith("<![CDATA[", i)) { // inert text, allowed only directly inside system-out or system-err
+      const top = stack[stack.length - 1];
+      const end = out.indexOf("]]>", i + 9);
+      if (!top || (top.name !== "system-out" && top.name !== "system-err") || end === -1) return NE("CDATA is only accepted, terminated, inside system-out or system-err");
+      i = end + 3; continue;
+    }
     PROLOG.lastIndex = i; if (PROLOG.test(out)) { if (prolog || stack.length || roots || out.slice(0, i).replace(/^\uFEFF/, "").trim() !== "") return NE("misplaced XML declaration"); prolog = true; i = PROLOG.lastIndex; continue; }
     TAG.lastIndex = i; const m = TAG.exec(out);
     if (!m) return NE("test output is not well-formed XML");

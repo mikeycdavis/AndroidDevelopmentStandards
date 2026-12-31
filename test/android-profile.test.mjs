@@ -266,3 +266,18 @@ test("#27 hardening 11: an XML declaration is accepted only once, at the start",
   assert.equal(T(C + '<?xml version="1.0"?>').status, "not-evaluated");
   assert.equal(T('<testsuite tests="1" failures="0" errors="0"><?xml version="1.0"?><testcase name="a"/></testsuite>').status, "not-evaluated");
 });
+
+// Coordinator decision (reversible): CDATA is inert text only inside system-out and system-err; elsewhere it stays not-evaluated.
+test("#27 CDATA: inert inside system-out/system-err, not-evaluated elsewhere or when unterminated", () => {
+  const W = (inner, tag = "system-out") => `<testsuite tests="1" failures="0" errors="0"><testcase name="a"/><${tag}>${inner}</${tag}></testsuite>`;
+  assert.equal(T(W("<![CDATA[]]>")).status, "ok"); // Gradle's empty block
+  assert.equal(T(W("<![CDATA[<failure/> <testsuite tests=\"9\" failures=\"9\">]]>", "system-err")).status, "ok"); // failure-like markup is inert text
+  assert.equal(T(W("<![CDATA[never closed")).status, "not-evaluated"); // unterminated
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"><![CDATA[x]]></testcase></testsuite>').status, "not-evaluated"); // elsewhere
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"/><![CDATA[x]]></testsuite>').status, "not-evaluated");
+  assert.equal(T('<![CDATA[x]]><testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite>').status, "not-evaluated");
+});
+test("#27 CDATA: a Gradle-shaped TEST-*.xml report is ok", () => {
+  const g = '<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="com.x.FooTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-31T00:00:00" hostname="h" time="0.01">\n  <properties/>\n  <testcase name="a" classname="com.x.FooTest" time="0.005"/>\n  <testcase name="b" classname="com.x.FooTest" time="0.005"/>\n  <system-out><![CDATA[]]></system-out>\n  <system-err><![CDATA[]]></system-err>\n</testsuite>\n';
+  assert.equal(T(g).status, "ok");
+});
