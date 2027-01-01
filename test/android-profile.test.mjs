@@ -318,3 +318,12 @@ test("summary-only suites are not-evaluated, failures still win", () => {
   assert.equal(T('<testsuite tests="3" failures="0" errors="0"/>\n2 tests completed, 1 failed').status, "failed");
   assert.equal(T(JU_OK).status, "ok"); // testcase evidence still ok
 });
+
+// Owner-requested (2027-01-01): a failure inside an otherwise summary-only suite still fails.
+test("failure inside an otherwise summary-only suite is failed", () => {
+  assert.equal(T('<testsuite tests="3" failures="0" errors="0"><failure message="x"/></testsuite>').status, "failed");
+  assert.equal(T('<testsuite tests="3" failures="0" errors="0"><error message="x"/></testsuite>').status, "failed");
+  assert.equal(T('<testsuites><testsuite tests="3" failures="0" errors="0"/><testsuite tests="2" failures="0" errors="0"><failure message="x"/></testsuite></testsuites>').status, "failed");
+  assert.equal(T('<testsuites><testsuite tests="2" failures="0" errors="0"><error message="x"/></testsuite><testsuite tests="3" failures="0" errors="0"/></testsuites>').status, "failed");
+  assert.equal(T('<testsuite tests="3" failures="0" errors="0"><skipped/></testsuite>').status, "not-evaluated");
+});
