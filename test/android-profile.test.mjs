@@ -102,7 +102,7 @@ const T = (output, exitCode = 0) => parseIngested({ tool: "test", exitCode, outp
 const JU_OK = '<?xml version="1.0"?><testsuite name="a.B" tests="3" skipped="0" failures="0" errors="0"><testcase name="x"/><testcase name="y"/><testcase name="z"/></testsuite>';
 test("#27 positive: JUnit XML with tests run and no failures is ok", () => {
   assert.equal(T(JU_OK).status, "ok");
-  assert.equal(T('<testsuites><testsuite tests="2" failures="0" errors="0"/><testsuite tests="1" failures="0" errors="0"/></testsuites>').status, "ok");
+  assert.equal(T('<testsuites><testsuite tests="2" failures="0" errors="0"><testcase name="a"/><testcase name="b"/></testsuite><testsuite tests="1" failures="0" errors="0"><testcase name="c"/></testsuite></testsuites>').status, "ok");
 });
 test("#27 positive: failures or errors, or a non-zero exit code, are failed", () => {
   assert.equal(T('<testsuite tests="3" failures="1" errors="0"/>').status, "failed");
@@ -115,7 +115,7 @@ test("#27 malformed: zero tests, bad counts and truncated XML are never ok", () 
   assert.equal(T('<testsuite tests="x" failures="0" errors="0"/>').status, "not-evaluated");
   assert.equal(T('<testsuite tests="3" failures="0"').status, "not-evaluated");
   assert.equal(T("").status, "not-evaluated");
-  assert.equal(T('<testsuite tests="3" failures="0" errors="0"/><testsuite tests="1" failures="1" errors="0"/>').status, "failed");
+  assert.equal(T('<testsuite tests="3" failures="0" errors="0"><testcase name="a"/><testcase name="b"/><testcase name="c"/></testsuite><testsuite tests="1" failures="1" errors="0"/>').status, "failed");
 });
 test("#27 unsupported: BUILD SUCCESSFUL without test counts and other formats are not-evaluated", () => {
   assert.equal(T("BUILD SUCCESSFUL in 5s").status, "not-evaluated");
@@ -177,7 +177,7 @@ test("#27 hardening 2: a single-quoted decoy attribute and a later Gradle failur
 
 // #27 third review (b54fac4, subagent + Codex): structural strictness.
 test("#27 hardening 3: structurally invalid or contradictory XML and Gradle markers are never ok", () => {
-  const S = '<testsuite tests="1" failures="0" errors="0"/>';
+  const S = '<testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite>';
   assert.equal(T(`<testsuites>${S}<testsuite tests="2" failures="1"`).status, "not-evaluated"); // truncated after a complete suite
   assert.equal(T('<testsuite tests="3" skipped = "3" failures="0" errors="0"/>').status, "not-evaluated"); // spaced attribute still counts
   assert.equal(T('<testsuite tests="1" failures="0" failures="1" errors="0"/>').status, "not-evaluated"); // duplicate attribute
@@ -195,7 +195,7 @@ test("#27 hardening 3: positive controls still ok", () => {
 
 // #27 fourth review (6d4a57f, Codex): text outside tags and per-suite skip/testcase reconciliation.
 test("#27 hardening 4: stray text outside the document and contradictory testcase counts are never ok", () => {
-  const S = '<testsuite tests="1" failures="0" errors="0"/>';
+  const S = '<testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite>';
   assert.equal(T(`${S}\ntestsuite tests="1" failures="1"`).status, "not-evaluated");
   assert.equal(T(`noise ${S}`).status, "not-evaluated");
   assert.equal(T('<testsuite tests="2" skipped="1" failures="0" errors="0"><testcase name="a"/><testcase name="b"/></testsuite>').status, "not-evaluated");
@@ -238,7 +238,7 @@ test("#27 hardening 7: contradictory nested suites and deep nesting are never ok
 
 // #27 eighth review (Codex): unsupported structures are not-evaluated rather than reconciled.
 test("#27 hardening 8: nested or self-closing testsuites and suites mixing testcases with child suites are not ok", () => {
-  const S = '<testsuite tests="1" failures="0" errors="0"/>';
+  const S = '<testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite>';
   assert.equal(T(`<testsuites>${S}<testsuites tests="10" skipped="20"/></testsuites>`).status, "not-evaluated");
   assert.equal(T(`<testsuites tests="1"><testsuites tests="1">${S}</testsuites></testsuites>`).status, "not-evaluated");
   assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"/><testsuite tests="5" failures="0" errors="0"/></testsuite>').status, "not-evaluated");
@@ -305,4 +305,16 @@ test("#27 hardening 14: illegal characters inside CDATA and attribute names star
   assert.equal(T(W("<![CDATA[a\tb\r\n<failure/>]]>")).status, "ok");
   assert.equal(T('<testsuite tests="1" failures="0" errors="0" 1="x"><testcase name="a"/></testsuite>').status, "not-evaluated");
   assert.equal(T('<testsuite tests="1" failures="0" errors="0" -a="x"><testcase name="a"/></testsuite>').status, "not-evaluated");
+});
+
+// Owner decision 2027-01-01: suites that declare counts without testcase evidence are not-evaluated.
+test("summary-only suites are not-evaluated, failures still win", () => {
+  assert.equal(T('<testsuite tests="3" failures="0" errors="0"/>').status, "not-evaluated");
+  assert.equal(T('<testsuites><testsuite tests="2" failures="0" errors="0"/></testsuites>').status, "not-evaluated");
+  assert.equal(T('<testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite><testsuite tests="3" failures="0" errors="0"/>').status, "not-evaluated");
+  assert.equal(T('<testsuites><testsuite tests="1" failures="0" errors="0"><testcase name="a"/></testsuite><testsuite tests="3" failures="0" errors="0"/></testsuites>').status, "not-evaluated");
+  assert.equal(T('<testsuites><testsuite tests="3" failures="0" errors="0"/><testsuite tests="1" failures="1" errors="0"/></testsuites>').status, "failed");
+  assert.equal(T('<testsuite tests="3" failures="0" errors="0"/>', 1).status, "failed");
+  assert.equal(T('<testsuite tests="3" failures="0" errors="0"/>\n2 tests completed, 1 failed').status, "failed");
+  assert.equal(T(JU_OK).status, "ok"); // testcase evidence still ok
 });

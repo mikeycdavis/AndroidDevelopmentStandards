@@ -22,7 +22,7 @@ export function verifyPin(pin, schemaPath) {
 }
 
 // Criterion 3: parsers read supplied output {tool, exitCode, output}. Unrecognised output is not-evaluated, never ok.
-// Documented trade-offs (fixture-only, #27): summary-only suites (tests=N, no testcases) are accepted; comments, CDATA outside system-out/system-err (inside them it is inert text; reversible coordinator decision) and attribute values over 4000 characters are not-evaluated; failure text such as BUILD FAILED or a
+// Documented trade-offs (fixture-only, #27): summary-only suites (tests=N, no testcases) are not-evaluated (owner decision 2027-01-01); comments, CDATA outside system-out/system-err (inside them it is inert text; reversible coordinator decision) and attribute values over 4000 characters are not-evaluated; failure text such as BUILD FAILED or a
 // trailing FAILED line anywhere in the supplied text fails conservatively; flaky/rerun elements need an owner decision.
 // Strict JUnit XML reader over supplied text: every "<" must open a well-formed tag (no comments, CDATA or DTD), attributes are
 // double-quoted and unique, and elements must balance; anything else is not-evaluated (never ok).
@@ -35,7 +35,7 @@ function junit(out) {
   const legal = (c) => c === 9 || c === 10 || c === 13 || (c >= 0x20 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || (c >= 0x10000 && c <= 0x10ffff);
   const BADTEXT = { test: (t) => BADREF.test(t) || [...t.matchAll(/&#(x[0-9A-Fa-f]{1,6}|[0-9]{1,7});/g)].some((m) => !legal(m[1][0] === "x" ? parseInt(m[1].slice(1), 16) : Number(m[1]))) };
   const stack = []; // open elements: { name, suite? }
-  let ran = 0, suites = 0, roots = 0, multiRoot = false, prolog = false, i = 0;
+  let ran = 0, suites = 0, roots = 0, multiRoot = false, summaryOnly = false, prolog = false, i = 0;
   const closeSuite = (r) => { // reconcile one suite's declared counts with its own direct testcase evidence
     if (r.cases > 0 && r.kids > 0) return NE("suite mixes testcases with child suites");
     if (r.cases > 0) {
@@ -44,7 +44,7 @@ function junit(out) {
     } else {
       if (r.skips > 0) return NE("declared counts disagree with testcase evidence");
       if (r.kids > 0) { if (r.tests !== r.sum_tests || r.skip !== r.sum_skipped) return NE("declared counts disagree with child suites"); }
-      else ran += r.tests - r.skip;
+      else if (r.tests > 0) summaryOnly = true; // not-evaluated, but a failure found later still wins
     }
     return null;
   };
@@ -108,6 +108,7 @@ function junit(out) {
     else { if (stack.length >= 200) return NE("test output is nested too deeply"); stack.push({ name, suite, agg, owner: suite ?? owner }); }
   }
   if (stack.length) return NE("test output is truncated");
+  if (summaryOnly) return NE("summary-only suite: counts declared without testcase evidence");
   if (multiRoot) return NE("test output has more than one root element");
   if (!suites) return NE("test output not recognised");
   return ran > 0 ? { status: "ok" } : NE("test output reports no executed tests");
