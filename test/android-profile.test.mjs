@@ -354,3 +354,52 @@ test("A2: any reported lint error overrides an earlier success summary, even wit
   const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: "No issues found.\n5 errors, 2 warnings" });
   needCore(); assert.equal(run(r).verdict, "reject");
 });
+
+// Oracle finding O1 (2027-01-02): every wording of a reported lint error must override a success summary. Written before the fix.
+test("O1: lint errors in any common wording override a success summary, even with exit code 0", () => {
+  const L = (output, exitCode = 0) => parseIngested({ tool: "lint", exitCode, output }).status;
+  const ERR_LINE = "src/a.xml:3: Error: Hardcoded string [HardcodedText]";
+  const bad = [
+    "No issues found.\n3 errors",
+    "3 errors\nNo issues found.",
+    "No issues found.\n5 errors and 2 warnings",
+    "No issues found.\n" + ERR_LINE,
+    ERR_LINE + "\nNo issues found.",
+    "0 errors, 0 warnings\n" + ERR_LINE,
+    "0 errors, 2 warnings\nLint found errors in the project; aborting build.",
+    "Lint found errors in the project; aborting build.\n0 errors, 2 warnings",
+    "1,000 errors, 2 warnings",
+    "No issues found.\n1,000 errors",
+    "No issues found.\n1 error",
+    "No issues found.\nLint found 3 errors, 2 warnings",
+    "No issues found.\nsrc/B.java:10:5: Fatal: Missing permission [MissingPermission]",
+    "No issues found.\nFatal: crash in detector",
+    "0 errors, 1 warnings\nErrors: 3",
+    "No issues found.\nExecution failed for task ':app:lintDebug'.",
+    "No issues found.\n[lint] 2 ERRORS",
+    "No issues found.\nError count: 2",
+    "No issues found.\n[Error] a.xml",
+    "No issues found.\nLint failed",
+    "No issues found.\nBUILD FAILED in 3s",
+    "No issues found.\n2 fatal errors",
+    "No issues found.\n2 lint errors",
+    "No issues found.\nerror(s): 2",
+  ];
+  for (const o of bad) assert.equal(L(o), "failed", JSON.stringify(o));
+  // controls: these must not become failed
+  assert.equal(L("No issues found."), "ok");
+  assert.equal(L("0 errors, 2 warnings"), "ok");
+  assert.equal(L("0 errors, 2 warnings\nsrc/a.xml:3: Warning: Unused error handler [UnusedResources]"), "ok");
+  assert.equal(L("No issues found.\nNote: error handling is documented"), "ok");
+  assert.equal(L("No errors or warnings"), "not-evaluated");
+  assert.equal(L("warning: the word error appears here"), "not-evaluated");
+  assert.equal(L("2 warnings, 0 errors"), "not-evaluated");
+  assert.equal(L("No issues found.\nNo fatal errors"), "ok");
+  assert.equal(L("No issues found.\n0 fatal errors, 0 lint errors"), "ok");
+  assert.equal(L("weird"), "not-evaluated");
+  assert.equal(L("0 errors, 0 warnings\n00 errors, 0 warnings"), "ok");
+  for (const o of ["No issues found.\n3 errors", "No issues found.\n" + ERR_LINE]) {
+    const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: o });
+    needCore(); assert.equal(run(r).verdict, "reject", JSON.stringify(o));
+  }
+});

@@ -114,6 +114,14 @@ function junit(out) {
   return ran > 0 ? { status: "ok" } : NE("test output reports no executed tests");
 }
 
+// Any lint error wording: "N error(s)" with N>0 (commas allowed), an "Error:"/"Fatal:" issue line, "Errors: N", or the build-abort lines.
+function lintErrorReported(out) {
+  const pos = (t) => Number(t.replace(/,/g, "")) > 0;
+  for (const m of out.matchAll(/(\d[\d,]{0,30})\s+(?:\w+\s+)?errors?\b/gi)) if (pos(m[1])) return true; // "3 errors", "1,000 errors", "2 fatal errors", "2 lint errors"
+  for (const m of out.matchAll(/\berror(?:s|\(s\))?(?:\s+(?:count|found|total))?\s*[:=]\s*(\d[\d,]{0,30})|\berrors?\s+(?:count|total)\s+(\d[\d,]{0,30})/gi)) if (pos(m[1] ?? m[2])) return true; // "Errors: 2", "Error count: 2"
+  return /:\d+(:\d+)?:\s*(Error|Fatal)\b\s*:|^\s*(Error|Fatal)\s*:|\[(Error|Fatal)\]|Lint found (fatal )?errors|aborting build|Lint failed|Execution failed for task \S*lint|> Task \S+ FAILED|BUILD FAILED|Build failed with an exception/im.test(out);
+}
+
 export function parseIngested(e) {
   if (!isObj(e) || typeof e.output !== "string" || !Number.isInteger(e.exitCode)) return { status: "not-evaluated", why: "ingested entry needs tool, integer exitCode and string output" };
   const out = e.output;
@@ -128,7 +136,7 @@ export function parseIngested(e) {
   if (e.tool === "lint") {
     // Every summary is read: any reported error wins over an earlier or later success line, even with exit code 0.
     const ms = [...out.matchAll(/(\d{1,30}) errors?, (\d{1,30}) warnings?/gi)];
-    if (ms.some((m) => Number(m[1]) > 0)) return { status: "failed" };
+    if (ms.some((m) => Number(m[1]) > 0) || lintErrorReported(out)) return { status: "failed" };
     if (/No issues found/i.test(out) && e.exitCode === 0) return { status: "ok" };
     if (ms.length) return e.exitCode !== 0 ? { status: "failed" } : { status: "ok" };
     return e.exitCode !== 0 ? { status: "failed" } : { status: "not-evaluated", why: "lint output not recognised" };
