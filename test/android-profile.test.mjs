@@ -390,7 +390,7 @@ test("O1: lint errors in any common wording override a success summary, even wit
   assert.equal(L("No issues found."), "ok");
   assert.equal(L("0 errors, 2 warnings"), "ok");
   assert.equal(L("0 errors, 2 warnings\nsrc/a.xml:3: Warning: Unused error handler [UnusedResources]"), "ok");
-  assert.equal(L("No issues found.\nNote: error handling is documented"), "ok");
+  assert.equal(L("No issues found.\nNote: error handling is documented"), "not-evaluated"); // a non-Warning line that mentions an error is unclear
   assert.equal(L("No errors or warnings"), "not-evaluated");
   assert.equal(L("warning: the word error appears here"), "not-evaluated");
   assert.equal(L("2 warnings, 0 errors"), "not-evaluated");
@@ -421,4 +421,28 @@ test("O1b: bare Errors N and a count-less fatal error fail; contradictory N issu
   assert.equal(L("0 errors, 2 warnings\nsrc/a.xml:3: Warning: Unused error handler [UnusedResources]"), "ok");
   const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: "No issues found.\nErrors 2" });
   needCore(); assert.equal(run(r).verdict, "reject");
+});
+
+// Oracle R1 (2027-01-02, head c62cb50): settle the general rule, not another wording. Written before the fix.
+test("R1: a line that mentions an error is failed when clear, not-evaluated when unclear, and never ok", () => {
+  const L = (output, exitCode = 0) => parseIngested({ tool: "lint", exitCode, output }).status;
+  const LOC = "app/src/main/res: Error: Missing folder [SomeId]";
+  const fails = [LOC, "src/main/AndroidManifest.xml: Error: Missing label [MissingLabel]", "build.gradle: Fatal: cannot parse [ParseError]",
+    "0 errors in module a, 2 errors in module b", "0 errors in module a, 2 ERRORS in module b", "res/values: ERROR: duplicate [DuplicateIds]",
+    "Module app: error: 3 problems", "totals: 0 errors, 1 error", "Fatal problem in the detector", "errors: 0, errors: 4"];
+  for (const e of fails) for (const head of ["No issues found.\n", "0 errors, 0 warnings\n"]) assert.equal(L(head + e), "failed", JSON.stringify(head + e));
+  // unrecognised wording that still mentions an error is never ok
+  for (const e of ["Problem severity=Error id=X", "errors were found", "There were errors", "Found errors while scanning", "Errors - see report", "An error occurred in detector",
+    "Lint reported ERRORS in :app", "Err: Missing id", "ErrorProne found problems", "errors detected in 3 files", "severity: error", "The following errors occurred:"])
+    for (const head of ["No issues found.\n", "0 errors, 0 warnings\n"]) assert.equal(L(head + e), "not-evaluated", JSON.stringify(head + e));
+  // genuine clean output still passes
+  for (const o of ["No issues found.", "0 errors, 2 warnings", "0 errors, 0 warnings", "No issues found.\nNo errors", "No issues found.\nzero errors detected", "No issues found.\nerror-free build",
+    "0 errors in module a, 0 errors in module b\n0 errors, 0 warnings", "No issues found.\nres/layout.xml: Warning: Unused error handler [UnusedResources]",
+    "No issues found.\nInformation: no errors detected", "No issues found.\n0 fatal errors, 0 lint errors", "No issues found.\nNo fatal errors"]) assert.equal(L(o), "ok", JSON.stringify(o));
+  assert.equal(L("No errors or warnings"), "not-evaluated");
+  // the same through evaluateProfile
+  needCore();
+  for (const o of ["No issues found.\n" + LOC, "0 errors, 0 warnings\nbuild.gradle: Fatal: cannot parse [ParseError]"]) { const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: o }); assert.equal(run(r).verdict, "reject", o); }
+  for (const o of ["No issues found.\nerrors were found", "0 errors, 0 warnings\nProblem severity=Error id=X"]) { const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: o }); assert.notEqual(run(r).verdict, "pass", o); }
+  const c = good(); c.android.ingested.push({ tool: "lint", exitCode: 0, output: "0 errors in module a, 0 errors in module b\n0 errors, 0 warnings" }); assert.equal(run(c).verdict, "pass");
 });

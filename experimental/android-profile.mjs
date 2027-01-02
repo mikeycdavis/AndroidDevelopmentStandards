@@ -114,14 +114,21 @@ function junit(out) {
   return ran > 0 ? { status: "ok" } : NE("test output reports no executed tests");
 }
 
-// Any lint error wording: "N error(s)" with N>0 (commas allowed), an "Error:"/"Fatal:" issue line, "Errors: N", or the build-abort lines.
-function lintErrorReported(out) {
+// Lint scan, line by line. A line that reports an error clearly is failed. A line that still mentions an error after
+// its harmless phrases are removed (a zero count, "no errors", "error-free") and that carries no Warning/Information
+// severity of its own is unclear: never ok, only not-evaluated. Lines that do not mention an error are ignored.
+const LINT_HARMLESS = /(?<![\d.,])0+(?:,0+)*\s+(?:\w+\s+)?errors?\b|\b(?:no|zero|without)\s+(?:\w+\s+)?errors?\b|\berror-free\b|\berrors?(?:\s+(?:count|found|total))?\s*[:=]\s*0+\b/gi;
+function lintScan(out) {
   const pos = (t) => Number(t.replace(/,/g, "")) > 0;
-  for (const m of out.matchAll(/(\d[\d,]{0,30})\s+(?:\w+\s+)?errors?\b/gi)) if (pos(m[1])) return true; // "3 errors", "1,000 errors", "2 fatal errors", "2 lint errors"
-  for (const m of out.matchAll(/\berror(?:s|\(s\))?(?:\s+(?:count|found|total))?\s*[:=]\s*(\d[\d,]{0,30})|\berrors?\s+(?:count|total)\s+(\d[\d,]{0,30})/gi)) if (pos(m[1] ?? m[2])) return true; // "Errors: 2", "Error count: 2"
-  for (const m of out.matchAll(/^\s*errors?\s+(\d[\d,]{0,30})\s*$/gim)) if (pos(m[1])) return true; // a bare "Errors 2" line
-  if (/(?<!\bno\s)(?<!\d\s)\bfatal errors?\b/i.test(out)) return true; // "lint: fatal error" without a count
-  return /:\d+(:\d+)?:\s*(Error|Fatal)\b\s*:|^\s*(Error|Fatal)\s*:|\[(Error|Fatal)\]|Lint found (fatal )?errors|aborting build|Lint failed|Execution failed for task \S*lint|> Task \S+ FAILED|BUILD FAILED|Build failed with an exception/im.test(out);
+  let unclear = false;
+  for (const raw of out.split(/\r?\n/)) {
+    const line = raw.replace(LINT_HARMLESS, " ");
+    for (const m of line.matchAll(/(\d[\d,]{0,30})\s+(?:\w+\s+)?errors?\b/gi)) if (pos(m[1])) return "failed"; // "3 errors", "1,000 errors", "2 fatal errors"
+    for (const m of line.matchAll(/\berror(?:s|\(s\))?(?:\s+(?:count|found|total))?\s*[:=]\s*(\d[\d,]{0,30})|\berrors?\s+(?:count|total)\s+(\d[\d,]{0,30})|^\s*errors?\s+(\d[\d,]{0,30})\s*$/gim)) if (pos(m[1] ?? m[2] ?? m[3])) return "failed"; // "Errors: 2", "Error count 2", "Errors 2"
+    if (/\b(?:error|fatal)\s*:|\[(?:error|fatal)\]|\bfatal\b|Lint found (?:fatal )?errors|aborting build|Lint failed|Execution failed for task \S*lint|> Task \S+ FAILED|BUILD FAILED|Build failed with an exception/i.test(line)) return "failed"; // "<location>: Error: ...", "Fatal: ...", build aborts
+    if (/error|\berr\b|\(s\)/i.test(line) && !/(?:^|:\s*|\[)\s*(?:warning|information|info)\s*[:\]]/i.test(line)) unclear = true;
+  }
+  return unclear ? "unclear" : "clean";
 }
 
 export function parseIngested(e) {
@@ -138,11 +145,12 @@ export function parseIngested(e) {
   if (e.tool === "lint") {
     // Every summary is read: any reported error wins over an earlier or later success line, even with exit code 0.
     const ms = [...out.matchAll(/(\d{1,30}) errors?, (\d{1,30}) warnings?/gi)];
-    if (ms.some((m) => Number(m[1]) > 0) || lintErrorReported(out)) return { status: "failed" };
+    const scan = lintScan(out);
+    if (ms.some((m) => Number(m[1]) > 0) || scan === "failed") return { status: "failed" };
     // An issue count above the reported warnings contradicts a success summary: the issues may only be warnings, so not-evaluated, never ok.
     const issues = [...out.matchAll(/(\d[\d,]{0,30})\s+issues?\b/gi)].reduce((a, m) => a + Number(m[1].replace(/,/g, "")), 0);
     const warns = ms.reduce((a, m) => a + Number(m[2]), 0);
-    const contradicted = issues > warns;
+    const contradicted = issues > warns || scan === "unclear"; // an issue count above the warnings, or an error mentioned in unrecognised wording
     if (/No issues found/i.test(out) && e.exitCode === 0) return contradicted ? { status: "not-evaluated", why: "lint output contradicts itself: success summary and an issue count" } : { status: "ok" };
     if (ms.length) return e.exitCode !== 0 ? { status: "failed" } : contradicted ? { status: "not-evaluated", why: "lint issue count exceeds the reported warnings" } : { status: "ok" };
     return e.exitCode !== 0 ? { status: "failed" } : { status: "not-evaluated", why: "lint output not recognised" };
