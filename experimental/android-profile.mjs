@@ -114,19 +114,24 @@ function junit(out) {
   return ran > 0 ? { status: "ok" } : NE("test output reports no executed tests");
 }
 
-// Lint scan, line by line. A line that reports an error clearly is failed. A line that still mentions an error after
-// its harmless phrases are removed (a zero count, "no errors", "error-free") and that carries no Warning/Information
-// severity of its own is unclear: never ok, only not-evaluated. Lines that do not mention an error are ignored.
-const LINT_HARMLESS = /(?<![\d.,])0+(?:,0+)*\s+(?:\w+\s+)?errors?\b|\b(?:no|zero|without)\s+(?:\w+\s+)?errors?\b|\berror-free\b|\berrors?(?:\s+(?:count|found|total))?\s*[:=]\s*0+\b/gi;
+// Lint scan, line by line. (1) A line whose own severity is Error or Fatal is failed first, whatever its message says
+// ("Error: 0 is not a valid size" is an error). (2) Otherwise harmless phrases are removed (a zero count, "no errors",
+// "without errors", "error-free"); a positive count or a build-abort line is failed; a line that still mentions an error
+// and has no Warning severity of its own is unclear: never ok, only not-evaluated. Other lines are ignored.
+const NUM = "(\\d+(?:[ ,.'\u2019\u00a0\u202f]\\d{3})*)";
+const LINT_KINDS = "(?:(?:fatal|lint|more|other|new)\\s+)?";
+const LINT_HARMLESS = new RegExp(
+  "(?<![\\d.,'\u2019\u00a0\u202f])(?<!\\d[ ])0+\\s+" + LINT_KINDS + "errors?\\b|\\b(?:no|zero)\\s+" + LINT_KINDS + "errors?\\b|\\bwithout\\s+(?:any\\s+)?errors?\\b|\\berror-free\\b|\\b" + LINT_KINDS + "errors?(?:\\s+(?:count|found|total))?\\s*[:=]\\s*0+\\b", "gi");
+const LINT_COUNT = new RegExp(NUM + "\\s+(?:\\w+\\s+)?errors?\\b|\\berror(?:s|\\(s\\))?(?:\\s+(?:count|found|total))?\\s*[:=]\\s*" + NUM + "|\\berrors?\\s+(?:count|total)\\s+" + NUM + "|^\\s*errors?\\s+" + NUM + "\\s*$", "gim");
 function lintScan(out) {
-  const pos = (t) => Number(t.replace(/,/g, "")) > 0;
+  const pos = (t) => Number(String(t).replace(/\D/g, "")) > 0;
   let unclear = false;
   for (const raw of out.split(/\r?\n/)) {
+    if (/\b(?:error|fatal)\s*:|\[(?:error|fatal)\]/i.test(raw)) return "failed"; // "<location>: Error: ...", "Fatal: ...", "[Error]"
     const line = raw.replace(LINT_HARMLESS, " ");
-    for (const m of line.matchAll(/(\d[\d,]{0,30})\s+(?:\w+\s+)?errors?\b/gi)) if (pos(m[1])) return "failed"; // "3 errors", "1,000 errors", "2 fatal errors"
-    for (const m of line.matchAll(/\berror(?:s|\(s\))?(?:\s+(?:count|found|total))?\s*[:=]\s*(\d[\d,]{0,30})|\berrors?\s+(?:count|total)\s+(\d[\d,]{0,30})|^\s*errors?\s+(\d[\d,]{0,30})\s*$/gim)) if (pos(m[1] ?? m[2] ?? m[3])) return "failed"; // "Errors: 2", "Error count 2", "Errors 2"
-    if (/\b(?:error|fatal)\s*:|\[(?:error|fatal)\]|\bfatal\b|Lint found (?:fatal )?errors|aborting build|Lint failed|Execution failed for task \S*lint|> Task \S+ FAILED|BUILD FAILED|Build failed with an exception/i.test(line)) return "failed"; // "<location>: Error: ...", "Fatal: ...", build aborts
-    if (/error|\berr\b|\(s\)/i.test(line) && !/(?:^|:\s*|\[)\s*(?:warning|information|info)\s*[:\]]/i.test(line)) unclear = true;
+    for (const m of line.matchAll(LINT_COUNT)) if (pos(m[1] ?? m[2] ?? m[3] ?? m[4])) return "failed"; // "3 errors", "1 000 errors", "Errors: 2", "Error count 2", "Errors 2"
+    if (/\bfatal\b|Lint found (?:fatal )?errors|aborting build|Lint failed|Execution failed for task \S*lint|> Task \S+ FAILED|BUILD FAILED|Build failed with an exception/i.test(line)) return "failed"; // fatal, build aborts
+    if (/error|\berr\b|\(s\)/i.test(line) && !/(?:^|:\s*|\[)\s*warning\s*[:\]]/i.test(line)) unclear = true;
   }
   return unclear ? "unclear" : "clean";
 }

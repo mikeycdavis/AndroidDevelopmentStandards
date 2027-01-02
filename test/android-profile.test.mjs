@@ -446,3 +446,24 @@ test("R1: a line that mentions an error is failed when clear, not-evaluated when
   for (const o of ["No issues found.\nerrors were found", "0 errors, 0 warnings\nProblem severity=Error id=X"]) { const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: o }); assert.notEqual(run(r).verdict, "pass", o); }
   const c = good(); c.android.ingested.push({ tool: "lint", exitCode: 0, output: "0 errors in module a, 0 errors in module b\n0 errors, 0 warnings" }); assert.equal(run(c).verdict, "pass");
 });
+
+// Oracle R3/R4 (2027-01-02, head f3216f9): an Error or Fatal issue line is never harmless, whatever its message says. Written before the fix.
+test("R3/R4: error-severity lines fail whatever their message says; odd counts and unclear text are never ok", () => {
+  const L = (output, exitCode = 0) => parseIngested({ tool: "lint", exitCode, output }).status;
+  const heads = ["No issues found.\n", "0 errors, 0 warnings\n"];
+  const fails = ["res/values/dimens.xml:4: Error: 0 is not a valid size [CustomSize]", "res/values/dimens.xml: Error: 0 is not a valid size [CustomSize]",
+    "a.xml:1: Error: no errors expected here [X]", "a.xml:1: Error: error-free builds are required [X]", "a.xml:1: Error: 0 errors is not allowed [X]",
+    "a.xml:1: Fatal: 0 [X]", "Error: 0 files found", "a.xml:3: Error: we cannot continue without errors", "[Error] 0 is wrong", "x: FATAL: zero errors reached [Y]",
+    "a.xml:2: error: No errors\u2026 just kidding", "Found 1 000 errors", "Found 1.000 errors", "Found 1\u00a0000 errors", "1 000 errors, 2 warnings", "1,000 errors"];
+  for (const e of fails) for (const h of heads) assert.equal(L(h + e), "failed", JSON.stringify(h + e));
+  const unclear = ["Lint cannot finish without fixing errors", "info: errors were found", "Information: errors were found", "a.xml:4: Error 0 is invalid", "Note: no errors but an error in the config", "Errors 0 found later"];
+  for (const e of unclear) for (const h of heads) assert.equal(L(h + e), "not-evaluated", JSON.stringify(h + e));
+  const oks = ["No issues found.", "0 errors, 2 warnings", "No issues found.\nErrors: 0", "No issues found.\nerrors=0", "No issues found.\nError count: 0", "No issues found.\nFatal errors: 0",
+    "No issues found.\n0 errors in module a, 0 errors in module b", "No issues found.\nres/layout.xml: Warning: Unused error handler [UnusedResources]", "No issues found.\nInformation: no errors detected",
+    "No issues found.\nWarning: 0 is not a valid size [CustomSize]", "No issues found.\nNo fatal errors", "No issues found.\n0 fatal errors, 0 lint errors"];
+  for (const o of oks) assert.equal(L(o), "ok", JSON.stringify(o));
+  needCore();
+  for (const o of ["No issues found.\nres/values/dimens.xml:4: Error: 0 is not a valid size [CustomSize]", "0 errors, 0 warnings\nFound 1 000 errors"]) { const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: o }); assert.equal(run(r).verdict, "reject", o); }
+  for (const o of ["No issues found.\nLint cannot finish without fixing errors", "No issues found.\ninfo: errors were found"]) { const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: o }); assert.notEqual(run(r).verdict, "pass", o); }
+  const k = good(); k.android.ingested.push({ tool: "lint", exitCode: 0, output: "No issues found.\nErrors: 0\n0 errors in module a" }); assert.equal(run(k).verdict, "pass");
+});
