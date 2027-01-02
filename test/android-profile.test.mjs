@@ -403,3 +403,22 @@ test("O1: lint errors in any common wording override a success summary, even wit
     needCore(); assert.equal(run(r).verdict, "reject", JSON.stringify(o));
   }
 });
+
+// Coordinator follow-up to O1 (2027-01-02): remaining wordings. Written before the fix.
+test("O1b: bare Errors N and a count-less fatal error fail; contradictory N issues found is not-evaluated", () => {
+  const L = (output, exitCode = 0) => parseIngested({ tool: "lint", exitCode, output }).status;
+  for (const o of ["No issues found.\nErrors 2", "No issues found.\nerrors 1", "0 errors, 2 warnings\nErrors 1,000", "No issues found.\nlint: fatal error", "No issues found.\nFatal error in detector", "0 errors, 0 warnings\nFatal errors occurred"]) assert.equal(L(o), "failed", JSON.stringify(o));
+  for (const o of ["No issues found.\n3 issues found", "No issues found.\n1 issue found", "No issues found.\nLint found 3 issues", "0 errors, 0 warnings\n3 issues found"]) assert.equal(L(o), "not-evaluated", JSON.stringify(o));
+  // controls keep their results
+  assert.equal(L("No issues found."), "ok");
+  assert.equal(L("0 errors, 2 warnings"), "ok");
+  assert.equal(L("0 errors 2 warnings"), "not-evaluated");
+  assert.equal(L("0 errors, 2 warnings\n2 issues found"), "ok");
+  assert.equal(L("No issues found.\n0 issues found"), "ok");
+  assert.equal(L("No issues found.\nNo fatal errors"), "ok");
+  assert.equal(L("No issues found.\n0 fatal errors"), "ok");
+  assert.equal(L("No errors or warnings"), "not-evaluated");
+  assert.equal(L("0 errors, 2 warnings\nsrc/a.xml:3: Warning: Unused error handler [UnusedResources]"), "ok");
+  const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: "No issues found.\nErrors 2" });
+  needCore(); assert.equal(run(r).verdict, "reject");
+});
