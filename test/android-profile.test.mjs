@@ -467,3 +467,34 @@ test("R3/R4: error-severity lines fail whatever their message says; odd counts a
   for (const o of ["No issues found.\nLint cannot finish without fixing errors", "No issues found.\ninfo: errors were found"]) { const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: o }); assert.notEqual(run(r).verdict, "pass", o); }
   const k = good(); k.android.ingested.push({ tool: "lint", exitCode: 0, output: "No issues found.\nErrors: 0\n0 errors in module a" }); assert.equal(run(k).verdict, "pass");
 });
+
+test("R6: after a success summary a line that mentions an error is ok only as a whole clean statement or a lint warning issue line", () => {
+  const L = (output, exitCode = 0) => parseIngested({ tool: "lint", exitCode, output }).status;
+  const heads = ["No issues found.\n", "0 errors, 0 warnings\n"];
+  const bad = ["12:30:00 ERROR Missing id", "2027-01-02 12:30:00 errors were found", "a.xml:4:0 error Missing id", "phase0 errors were found", "exit code 0 errors were found",
+    "1_000 errors", "1\u2009000 errors", "1  000 errors", "1\t000 errors",
+    "Errors: 0 new, 3 existing", "0 new errors, 3 existing", "Errors: 0/3 fixed", "0 errors fixed, 3 remaining", "Errors = 0 in app, 3 in lib",
+    "Lint did not finish without errors", "The build is not error-free", "Missing label, no other errors", "Not zero errors",
+    "Warning: lint reported errors in :app", "[warning] errors were found", "Warning: severity=Error id=X"];
+  for (const e of bad) for (const h of heads) assert.notEqual(L(h + e), "ok", JSON.stringify(h + e));
+  needCore();
+  for (const e of bad) for (const h of heads) { const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: h + e }); assert.notEqual(run(r).verdict, "pass", JSON.stringify(h + e)); }
+  const oks = ["0 errors", "No errors", "Errors: 0", "errors=0", "Error count: 0", "Fatal errors: 0", "No fatal errors", "0 fatal errors, 0 lint errors", "without any errors", "Lint finished with 0 errors",
+    "Information: no errors detected", "0 errors in module a, 0 errors in module b", "res/layout.xml: Warning: Unused error handler [UnusedResources]", "a.xml:3: Warning: Error handling is unused [UnusedResources]"];
+  for (const e of oks) for (const h of heads) assert.equal(L(h + e), "ok", JSON.stringify(h + e));
+});
+
+test("R8: a very long number cannot become ok and the scan stays fast", () => {
+  const L = (output) => parseIngested({ tool: "lint", exitCode: 0, output }).status;
+  const t0 = Date.now();
+  for (const o of ["0 errors, 0 warnings\n" + "1" + "0".repeat(40) + " errors", "0 errors, 0 warnings\n" + "9".repeat(200000) + " errors", "0 errors, 0 warnings\n" + "1 ".repeat(100000) + "errors", "No issues found.\n" + "1 000".repeat(50000) + " errors", "No issues found.\n" + "0".repeat(100000) + " errors"]) assert.notEqual(L(o), "ok");
+  assert.ok(Date.now() - t0 < 5000, "lint scan took " + (Date.now() - t0) + " ms");
+});
+
+test("R7: lint lines that never say error are never ok after a success summary", () => {
+  const L = (output) => parseIngested({ tool: "lint", exitCode: 0, output }).status;
+  const lines = ["ERR_LINT Missing id", "Errs: 2", "E: Missing id", "Issues: 3", "3 lint issues", "1 000 issues found", "1.000 issues found", "Lint found issues", "3 problems found", "Lint found 3 violations", "Severity: critical", "Lint crashed: java.lang.NullPointerException"];
+  for (const e of lines) for (const h of ["No issues found.\n", "0 errors, 0 warnings\n"]) assert.notEqual(L(h + e), "ok", JSON.stringify(h + e));
+  needCore();
+  for (const e of lines) { const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: "No issues found.\n" + e }); assert.notEqual(run(r).verdict, "pass", e); }
+});

@@ -114,24 +114,32 @@ function junit(out) {
   return ran > 0 ? { status: "ok" } : NE("test output reports no executed tests");
 }
 
-// Lint scan, line by line. (1) A line whose own severity is Error or Fatal is failed first, whatever its message says
-// ("Error: 0 is not a valid size" is an error). (2) Otherwise harmless phrases are removed (a zero count, "no errors",
-// "without errors", "error-free"); a positive count or a build-abort line is failed; a line that still mentions an error
-// and has no Warning severity of its own is unclear: never ok, only not-evaluated. Other lines are ignored.
-const NUM = "(\\d+(?:[ ,.'\u2019\u00a0\u202f]\\d{3})*)";
-const LINT_KINDS = "(?:(?:fatal|lint|more|other|new)\\s+)?";
-const LINT_HARMLESS = new RegExp(
-  "(?<![\\d.,'\u2019\u00a0\u202f])(?<!\\d[ ])0+\\s+" + LINT_KINDS + "errors?\\b|\\b(?:no|zero)\\s+" + LINT_KINDS + "errors?\\b|\\bwithout\\s+(?:any\\s+)?errors?\\b|\\berror-free\\b|\\b" + LINT_KINDS + "errors?(?:\\s+(?:count|found|total))?\\s*[:=]\\s*0+\\b", "gi");
+// Lint scan, line by line. The rule: after a success summary, a line that mentions an error is ok only if (a) the WHOLE
+// line is a clean statement (zero counts, "no errors", "error-free", "without errors", optionally with warning counts), or
+// (b) it is a lint warning issue line "<location>: Warning: <message> [IssueId]". Any other line that mentions an error is
+// failed (Error/Fatal severity, a positive count, a build abort) or unclear (never ok, only not-evaluated). Nothing is
+// stripped out of a longer line. Lines that do not mention an error (or a lint failure, crash or issue) are ignored.
+const NUM = "(\\d{1,30}(?:[ ,.'\u2019\u00a0\u202f\u2009]\\d{3}){0,10})";
+const ZERO = "(?:no|zero|0{1,30})\\s+(?:(?:fatal|lint|more|other|new)\\s+)?errors?(?:\\s+(?:found|detected))?";
+const CLAUSE = "(?:" + ZERO + "|(?:(?:fatal|lint)\\s+)?errors?(?:\\s+(?:count|found|total))?\\s*[:=]\\s*0{1,30}|error-free(?:\\s+(?:build|run|result|lint|project|module))?|without\\s+(?:any\\s+)?errors?|no\\s+warnings?|\\d{1,9}\\s+warnings?)(?:\\s+in\\s+(?:module\\s+)?[\\w:.-]{1,60})?";
+const CLEAN_LINE = new RegExp("^\\s*(?:(?:information|info)\\s*:\\s*|lint\\s+(?:finished|completed|reported|found|result)\\s+(?:with\\s+)?|found\\s+)?" + CLAUSE + "(?:\\s*(?:,|;|\\band\\b)\\s*" + CLAUSE + "){0,8}\\s*[.!]?\\s*$", "i");
+const SEVERITY_MARK = /\b(?:error|fatal)\s*:|\[(?:error|fatal)\]/i;
+const SEVERITY_TEXT = /severity\s*[:=]\s*(?:error|fatal)/i; // a Warning line claiming an error severity is not a plain warning issue line
+const WARNING_ISSUE = /^\s*(?:\S[^:\n]{0,300}:(?:\d+:)?\s*)?warning:\s.{1,500}\[[A-Za-z]\w{0,60}\]\s*$/i; // "<location>: Warning: message [IssueId]"
 const LINT_COUNT = new RegExp(NUM + "\\s+(?:\\w+\\s+)?errors?\\b|\\berror(?:s|\\(s\\))?(?:\\s+(?:count|found|total))?\\s*[:=]\\s*" + NUM + "|\\berrors?\\s+(?:count|total)\\s+" + NUM + "|^\\s*errors?\\s+" + NUM + "\\s*$", "gim");
+const LINT_ABORT = /Lint found (?:fatal )?errors|aborting build|Lint failed|Execution failed for task \S*lint|> Task \S+ FAILED|BUILD FAILED|Build failed with an exception/i;
+const LINT_MENTION = /error|\berrs?\b|\bERR_|\(s\)|\bfatal\b|^\s*E:\s|\bcritical\b|\bcrash|exception|\b(?:found|reported|detected)\s+[a-z]*\s*(?:issues|problems|violations)\b|\b(?:issues?|problems?|violations?)\s*[:=]\s*\d/i;
 function lintScan(out) {
   const pos = (t) => Number(String(t).replace(/\D/g, "")) > 0;
   let unclear = false;
-  for (const raw of out.split(/\r?\n/)) {
-    if (/\b(?:error|fatal)\s*:|\[(?:error|fatal)\]/i.test(raw)) return "failed"; // "<location>: Error: ...", "Fatal: ...", "[Error]"
-    const line = raw.replace(LINT_HARMLESS, " ");
-    for (const m of line.matchAll(LINT_COUNT)) if (pos(m[1] ?? m[2] ?? m[3] ?? m[4])) return "failed"; // "3 errors", "1 000 errors", "Errors: 2", "Error count 2", "Errors 2"
-    if (/\bfatal\b|Lint found (?:fatal )?errors|aborting build|Lint failed|Execution failed for task \S*lint|> Task \S+ FAILED|BUILD FAILED|Build failed with an exception/i.test(line)) return "failed"; // fatal, build aborts
-    if (/error|\berr\b|\(s\)/i.test(line) && !/(?:^|:\s*|\[)\s*warning\s*[:\]]/i.test(line)) unclear = true;
+  for (const line of out.split(/\r?\n/)) {
+    if (LINT_ABORT.test(line)) return "failed";
+    if (!LINT_MENTION.test(line)) continue;
+    if (CLEAN_LINE.test(line)) continue;
+    if (WARNING_ISSUE.test(line) && !SEVERITY_MARK.test(line) && !SEVERITY_TEXT.test(line) && !/\bfatal\b/i.test(line)) continue;
+    if (SEVERITY_MARK.test(line) || /\bfatal\b/i.test(line)) return "failed";
+    for (const m of line.matchAll(LINT_COUNT)) if (pos(m[1] ?? m[2] ?? m[3] ?? m[4])) return "failed";
+    unclear = true;
   }
   return unclear ? "unclear" : "clean";
 }
@@ -153,7 +161,7 @@ export function parseIngested(e) {
     const scan = lintScan(out);
     if (ms.some((m) => Number(m[1]) > 0) || scan === "failed") return { status: "failed" };
     // An issue count above the reported warnings contradicts a success summary: the issues may only be warnings, so not-evaluated, never ok.
-    const issues = [...out.matchAll(/(\d[\d,]{0,30})\s+issues?\b/gi)].reduce((a, m) => a + Number(m[1].replace(/,/g, "")), 0);
+    const issues = [...out.matchAll(new RegExp(NUM + "\\s+(?:[a-z]+\\s+)?(?:issues?|problems?|violations?)\\b", "gi"))].reduce((a, m) => a + Number(m[1].replace(/\D/g, "")), 0);
     const warns = ms.reduce((a, m) => a + Number(m[2]), 0);
     const contradicted = issues > warns || scan === "unclear"; // an issue count above the warnings, or an error mentioned in unrecognised wording
     if (/No issues found/i.test(out) && e.exitCode === 0) return contradicted ? { status: "not-evaluated", why: "lint output contradicts itself: success summary and an issue count" } : { status: "ok" };
