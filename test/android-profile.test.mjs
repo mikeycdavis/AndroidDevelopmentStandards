@@ -327,3 +327,30 @@ test("failure inside an otherwise summary-only suite is failed", () => {
   assert.equal(T('<testsuites><testsuite tests="2" failures="0" errors="0"><error message="x"/></testsuite><testsuite tests="3" failures="0" errors="0"/></testsuites>').status, "failed");
   assert.equal(T('<testsuite tests="3" failures="0" errors="0"><skipped/></testsuite>').status, "not-evaluated");
 });
+
+// Reviewer findings A1 and A2 (2027-01-02): regression tests, written before the fix.
+test("A1: empty ingested evidence never passes, including at production", () => {
+  needCore();
+  for (const stage of ["internal", "test", "staged", "production"]) {
+    const r = good(); r.stage = stage; r.android.ingested = [];
+    const v = run(r);
+    assert.notEqual(v.verdict, "pass", "stage " + stage);
+    assert.ok(v.notEvaluated.some((m) => /android\.ingested is empty/.test(m)) || v.verdict === "reject", "stage " + stage);
+  }
+  const o = good(); o.android.ingested = [{ tool: "lint", exitCode: 0, output: "" }];
+  assert.notEqual(run(o).verdict, "pass"); // an entry with empty output is also not evidence
+  assert.equal(run(good()).verdict, "pass"); // control: real evidence still passes
+});
+test("A2: any reported lint error overrides an earlier success summary, even with exit code 0", () => {
+  const L = (output, exitCode = 0) => parseIngested({ tool: "lint", exitCode, output }).status;
+  assert.equal(L("No issues found.\n5 errors, 2 warnings"), "failed");
+  assert.equal(L("0 errors, 2 warnings\n3 errors, 1 warnings"), "failed");
+  assert.equal(L("3 errors, 1 warnings\nNo issues found."), "failed");
+  assert.equal(L("0 errors, 0 warnings\n0 errors, 1 warnings\n1 error, 0 warnings"), "failed");
+  assert.equal(L("No issues found."), "ok"); // controls
+  assert.equal(L("0 errors, 2 warnings"), "ok");
+  assert.equal(L("0 errors, 2 warnings\n0 errors, 1 warnings"), "ok");
+  assert.equal(L("weird"), "not-evaluated");
+  const r = good(); r.android.ingested.push({ tool: "lint", exitCode: 0, output: "No issues found.\n5 errors, 2 warnings" });
+  needCore(); assert.equal(run(r).verdict, "reject");
+});

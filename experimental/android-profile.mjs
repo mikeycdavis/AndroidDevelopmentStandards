@@ -126,9 +126,11 @@ export function parseIngested(e) {
     return /The App Bundle is valid/i.test(out) ? { status: "ok" } : { status: "not-evaluated", why: "bundletool output not recognised" };
   }
   if (e.tool === "lint") {
-    const m = /(\d+) errors?, (\d+) warnings?/i.exec(out);
+    // Every summary is read: any reported error wins over an earlier or later success line, even with exit code 0.
+    const ms = [...out.matchAll(/(\d{1,30}) errors?, (\d{1,30}) warnings?/gi)];
+    if (ms.some((m) => Number(m[1]) > 0)) return { status: "failed" };
     if (/No issues found/i.test(out) && e.exitCode === 0) return { status: "ok" };
-    if (m) return Number(m[1]) > 0 || e.exitCode !== 0 ? { status: "failed" } : { status: "ok" };
+    if (ms.length) return e.exitCode !== 0 ? { status: "failed" } : { status: "ok" };
     return e.exitCode !== 0 ? { status: "failed" } : { status: "not-evaluated", why: "lint output not recognised" };
   }
   if (e.tool === "test") {
@@ -175,6 +177,7 @@ export function evaluateNamespace(record, now) {
   if (p.storeDistribution !== undefined) { if (!isObj(p.storeDistribution)) errors.push("android.storeDistribution must be an object"); else unknownKeys(p.storeDistribution, KEYS.storeDistribution, "android.storeDistribution", errors); }
   if (p.ingested === undefined) notEvaluated.push("android.ingested absent");
   else if (!Array.isArray(p.ingested)) errors.push("android.ingested must be an array");
+  else if (p.ingested.length === 0) notEvaluated.push("android.ingested is empty: no tool evidence supplied");
   else for (const [i, e] of p.ingested.entries()) {
     if (isObj(e)) unknownKeys(e, KEYS.entry, "android.ingested[" + i + "]", errors);
     const r = parseIngested(e);
